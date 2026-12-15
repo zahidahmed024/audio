@@ -17,11 +17,14 @@ export interface SegmentPlan {
   error: string | null;
   cached: boolean;
   duration: number;
+  spoken: string;
+  start: number;
+  end: number;
 }
 
 export interface Job {
   id: string;
-  kind: "render" | "preview";
+  kind: "render" | "preview" | "listen";
   title: string;
   status: "queued" | "running" | "done" | "error" | "cancelled";
   done: number;
@@ -33,6 +36,66 @@ export interface Job {
   created: number;
   finished: number | null;
   segments: SegmentPlan[];
+  source: "studio" | "claude" | null;
+}
+
+export interface VoiceSound {
+  pitch: number;
+  bass: number;
+  mid: number;
+  treble: number;
+  loudness: number;
+  keep_character: boolean;
+}
+
+export const FLAT_SOUND: VoiceSound = { pitch: 0, bass: 0, mid: 0, treble: 0, loudness: 0, keep_character: true };
+
+export interface ProsodyOverride {
+  speed: number;
+  pitch: number;
+  gain_db: number;
+  whisper: boolean;
+}
+
+export type LexLang = Lang | "any";
+
+export interface LexEntry {
+  id: string;
+  word: string;
+  say_as: string;
+  lang: LexLang;
+}
+
+export interface RenderRecord {
+  id: string;
+  title: string;
+  created: number;
+  duration: number;
+  format: string;
+  file: string;
+  text: string;
+  voice_id: string | null;
+  voice_name: string | null;
+  source: "studio" | "claude";
+  sentences: number;
+}
+
+export interface StudioDraft {
+  text: string;
+  voice_id: string | null;
+  speed: number;
+  version: number;
+  updated_by: "user" | "claude";
+  updated_at: string;
+}
+
+export interface SayRequest extends TextRequest {
+  lang?: Lang | null;
+  emotion?: string | null;
+  sound?: VoiceSound | null;
+  mood_effect?: ProsodyOverride | null;
+  force_effect?: boolean;
+  as_written?: boolean;
 }
 
 export interface Sample {
@@ -54,12 +117,14 @@ export interface Voice {
   created: string;
   description: string | null;
   source: string | null;
+  sound: VoiceSound;
   samples: Sample[];
 }
 
 export interface Meta {
   languages: { code: Lang; name: string }[];
   emotions: { name: string; aliases: string[] }[];
+  prosody: Record<string, ProsodyOverride>;
   scripts: Record<Lang, Record<string, string>>;
 }
 
@@ -132,7 +197,7 @@ export interface Settings {
   default_emotion: string;
   nfe_step: number;
   prosody_fallback: boolean;
-  prosody: Record<string, unknown>;
+  prosody: Record<string, ProsodyOverride>;
 }
 
 export class ApiError extends Error {
@@ -179,6 +244,7 @@ export const api = {
   parse: (req: TextRequest) => request<{ segments: SegmentPlan[] }>("POST", "/parse", req),
   render: (req: TextRequest & { format?: string }) => request<Job>("POST", "/render", req),
   preview: (req: TextRequest & { index: number }) => request<Job>("POST", "/preview", req),
+  say: (req: SayRequest) => request<Job>("POST", "/say", req),
   job: (id: string) => request<Job>("GET", `/jobs/${id}`),
   jobs: () => request<Job[]>("GET", "/jobs"),
   cancelJob: (id: string) => request<Job>("POST", `/jobs/${id}/cancel`),
@@ -198,6 +264,20 @@ export const api = {
   deleteSample: (voiceId: string, sampleId: string) =>
     request<{ ok: boolean }>("DELETE", `/voices/${voiceId}/samples/${sampleId}`),
   sampleUrl: (voiceId: string, sampleId: string) => `/api/voices/${voiceId}/samples/${sampleId}/audio`,
+  setVoiceSound: (voiceId: string, sound: VoiceSound) => request<Voice>("PUT", `/voices/${voiceId}/sound`, sound),
+
+  lexicon: () => request<LexEntry[]>("GET", "/lexicon"),
+  setLexicon: (word: string, say_as: string, lang: LexLang) =>
+    request<LexEntry>("POST", "/lexicon", { word, say_as, lang }),
+  deleteLexicon: (id: string) => request<{ ok: boolean }>("DELETE", `/lexicon/${id}`),
+
+  renders: (limit = 30) => request<RenderRecord[]>("GET", `/renders?limit=${limit}`),
+  deleteRender: (id: string) => request<{ ok: boolean }>("DELETE", `/renders/${id}`),
+  renderAudioUrl: (id: string, download = false) => `/api/renders/${id}/audio${download ? "?download=true" : ""}`,
+
+  studio: () => request<StudioDraft>("GET", "/studio"),
+  saveStudio: (d: { text: string; voice_id: string | null; speed: number; base_version?: number }) =>
+    request<StudioDraft>("PUT", "/studio", { ...d, by: "user" }),
 
   models: () => request<ModelsState>("GET", "/models"),
   searchModels: (q: string, lang?: string) =>

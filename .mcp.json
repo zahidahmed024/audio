@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "voice-studio": {
+      "command": "uv",
+      "args": ["run", "--directory", "backend", "--extra", "engines", "python", "mcp_server.py"]
+    }
+  }
+}

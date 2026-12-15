@@ -1,32 +1,42 @@
 import { useEffect, useState } from "react";
-import { api, type Meta, type Settings } from "../api";
+import { api, type Meta, type ModelsState, type Settings, type Voice } from "../api";
+import MoodEffects from "../components/MoodEffects";
+import Pronunciations from "../components/Pronunciations";
 import { EMOTION_LABELS, EMOTION_ORDER, emotionColor } from "../emotions";
 
 interface Props {
   meta: Meta;
+  models: ModelsState;
+  voices: Voice[];
   refreshModels: () => Promise<void>;
 }
 
-export default function SettingsPage({ meta, refreshModels }: Props) {
+export default function SettingsPage({ meta, models, voices, refreshModels }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saved, setSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const [device, setDevice] = useState<string>("");
+  const [studioVoice, setStudioVoice] = useState<string | null>(null);
 
   useEffect(() => {
     api.settings().then(setSettings);
     api.health().then((h) => setDevice(h.device));
+    api.studio().then((d) => setStudioVoice(d.voice_id)).catch(() => {});
   }, []);
+  const voiceName = voices.find((v) => v.id === studioVoice)?.name ?? null;
 
   if (!settings) return <p className="loading">Loading…</p>;
 
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
     setSettings((s) => (s ? { ...s, [key]: value } : s));
     setSaved(false);
+    setDirty(true);
   }
 
   async function save() {
     setSettings(await api.saveSettings(settings!));
     setSaved(true);
+    setDirty(false);
     api.health().then((h) => setDevice(h.device));
   }
 
@@ -87,6 +97,25 @@ export default function SettingsPage({ meta, refreshModels }: Props) {
         <button className="btn ghost" onClick={() => api.unload().then(refreshModels)}>Free memory</button>
         {saved && <span role="status" className="muted">Saved.</span>}
       </div>
+
+      <MoodEffects
+        defaults={meta.prosody}
+        overrides={settings.prosody}
+        voiceId={voiceName ? studioVoice : null}
+        models={models}
+        onChange={(emotion, value) => {
+          const next = { ...settings.prosody };
+          if (value) next[emotion] = value;
+          else delete next[emotion];
+          update("prosody", next);
+        }}
+      />
+      <div className="actions">
+        <button className="btn primary" disabled={!dirty} onClick={save}>Save settings</button>
+        {dirty ? <span className="muted">Unsaved changes.</span> : saved && <span role="status" className="muted">Saved.</span>}
+      </div>
+
+      <Pronunciations voiceId={voiceName ? studioVoice : null} voiceName={voiceName} />
 
       <section aria-labelledby="h-words" className="tag-words">
         <h2 id="h-words">Words you can use in tags</h2>

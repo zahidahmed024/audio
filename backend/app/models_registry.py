@@ -164,6 +164,13 @@ CATALOG: list[CatalogEntry] = [
         allow_patterns=["*.json", "model.safetensors", "README.md"], config={"architecture": "VitsModel"},
     ),
     CatalogEntry(
+        id="whisper-turbo", repo="openai/whisper-large-v3-turbo", name="Whisper large-v3-turbo (listening)",
+        family="asr", languages=["bn", "hi", "en"], license="mit", commercial=True, size_mb=1620,
+        description="Speech-to-text. Claude uses it to listen to a render and find badly spoken words. "
+                    "It does not speak.",
+        allow_patterns=["model.safetensors", "*.json", "merges.txt", "README.md"],
+    ),
+    CatalogEntry(
         id="maya2", repo="maya-research/maya2-native", name="Maya 2 Native", family="maya", languages=["bn", "hi", "en"],
         license="apache-2.0", commercial=True, size_mb=5000, heavy=True, supported=False,
         description="11 Indian languages plus English with cloning. About 2.5B parameters: may not fit in 8 GB. Adapter planned.",
@@ -284,14 +291,15 @@ class Registry:
             return m.model_copy() if m else None
 
     def ready_for(self, lang: str) -> list[InstalledModel]:
-        return [m for m in self.list() if m.status == "ready" and lang in m.languages]
+        """Ready speech models for a language. Speech-to-text models never read text aloud."""
+        return [m for m in self.list() if m.status == "ready" and lang in m.languages and m.family != "asr"]
 
     def engine_for(self, lang: str, override: str | None = None) -> InstalledModel | None:
         """Model used for a language: explicit override, then the setting, then any ready model."""
         for candidate in (override, load_settings().default_engine.get(lang)):
             if candidate:
                 m = self.get(candidate)
-                if m and m.status == "ready" and lang in m.languages:
+                if m and m.status == "ready" and lang in m.languages and m.family != "asr":
                     return m
         ready = self.ready_for(lang)
         ready.sort(key=lambda m: (m.family != "f5", m.family != "parler"))
@@ -502,7 +510,7 @@ class Registry:
 
     def _assign_defaults(self, model_id: str) -> None:
         m = self.get(model_id)
-        if not m:
+        if not m or m.family == "asr":
             return
         settings = load_settings()
         entry = CATALOG_BY_ID.get(model_id)

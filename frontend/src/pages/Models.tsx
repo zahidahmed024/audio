@@ -14,6 +14,7 @@ function langList(langs: Lang[]) {
 }
 
 function capsText(m: InstalledModel): string {
+  if (m.family === "asr") return "Speech-to-text. Claude uses it to check how words were said. It does not speak.";
   if (!m.caps) return "";
   if (m.caps.cloning) return "Clones your voice and its mood from samples";
   if (m.caps.emotion_mode === "description") return "Preset storyteller voices; mood from a description";
@@ -56,7 +57,7 @@ export default function Models({ models, refresh }: Props) {
     await refresh();
   }
 
-  const ready = models.installed.filter((m) => m.status === "ready");
+  const ready = models.installed.filter((m) => m.status === "ready" && m.family !== "asr");
   const available = models.catalog.filter((c) => !c.installed);
 
   return (
@@ -96,7 +97,7 @@ export default function Models({ models, refresh }: Props) {
             <li key={m.id} className="model-row">
               <div className="model-main">
                 <h3>{m.name}</h3>
-                <p className="muted">Speaks {langList(m.languages)}. From {m.repo}</p>
+                <p className="muted">{m.family === "asr" ? "Listens to" : "Speaks"} {langList(m.languages)}. From {m.repo}</p>
                 <p>{capsText(m)}</p>
                 <p className="license">
                   License: {m.license}

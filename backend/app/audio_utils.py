@@ -183,6 +183,46 @@ def apply_prosody(x: np.ndarray, sr: int, prosody: Prosody, speed_scale: float =
     return y
 
 
+_RUBBERBAND: bool | None = None
+
+
+def has_rubberband() -> bool:
+    """True when this ffmpeg has the rubberband filter (good pitch shift that can keep formants)."""
+    global _RUBBERBAND
+    if _RUBBERBAND is None:
+        try:
+            _RUBBERBAND = " rubberband " in _run_ffmpeg(["-filters"]).decode(errors="replace")
+        except AudioError:
+            _RUBBERBAND = False
+    return _RUBBERBAND
+
+
+def pitch_filters(semitones: float, sr: int, keep_character: bool = True) -> list[str]:
+    if abs(semitones) < 1e-3:
+        return []
+    factor = 2 ** (semitones / 12)
+    if has_rubberband():
+        formant = "preserved" if keep_character else "shifted"
+        return [f"rubberband=pitch={factor:.5f}:formant={formant}:pitchq=quality"]
+    return [f"asetrate={int(sr * factor)}", f"aresample={sr}", *_atempo_chain(1 / factor)]
+
+
+def apply_voice_sound(x: np.ndarray, sr: int, sound) -> np.ndarray:
+    """Apply a voice's sound settings: pitch (semitones), bass, middle and treble (dB), loudness (dB)."""
+    if x.size == 0 or sound is None:
+        return x
+    filters = pitch_filters(sound.pitch, sr, sound.keep_character)
+    if abs(sound.bass) > 1e-3:
+        filters.append(f"bass=g={sound.bass:.2f}:f=110:t=s:w=0.7")
+    if abs(sound.mid) > 1e-3:
+        filters.append(f"equalizer=f=2500:t=q:w=1:g={sound.mid:.2f}")
+    if abs(sound.treble) > 1e-3:
+        filters.append(f"treble=g={sound.treble:.2f}:f=6500:t=s:w=0.7")
+    if abs(sound.loudness) > 1e-3:
+        filters.append(f"volume={sound.loudness:.2f}dB")
+    return ffmpeg_filter(x, sr, ",".join(filters)) if filters else x
+
+
 def change_speed(x: np.ndarray, sr: int, speed: float) -> np.ndarray:
     filters = _atempo_chain(speed)
     return ffmpeg_filter(x, sr, ",".join(filters)) if filters else x

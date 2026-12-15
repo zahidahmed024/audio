@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, LANG_NAMES, LANGS, type Lang, type Meta, type ModelsState, type Voice } from "../api";
 import Recorder from "../components/Recorder";
+import SoundPanel from "../components/SoundPanel";
 import { EMOTION_LABELS, EMOTION_ORDER, emotionColor } from "../emotions";
 
 interface Props {
@@ -168,6 +169,8 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                 ))}
               </tbody>
             </table>
+
+            <SoundPanel voice={voice} models={models} onSaved={refresh} />
           </>
         )}
       </section>

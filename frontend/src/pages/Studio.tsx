@@ -1,8 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, LANG_NAMES, waitForJob, type Job, type Meta, type ModelsState, type SegmentPlan, type Voice } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, LANG_NAMES, waitForJob, type Job, type LexEntry, type Meta, type ModelsState, type SegmentPlan, type Voice } from "../api";
 import MoodRibbon from "../components/MoodRibbon";
+import RecentRenders from "../components/RecentRenders";
 import TagEditor, { buildAliasMap, type TagEditorHandle } from "../components/TagEditor";
+import WordPanel from "../components/WordPanel";
 import { EMOTION_LABELS, EMOTION_ORDER, emotionColor, inkOn } from "../emotions";
+import { playUrl } from "../speech";
+import { useStudioDraft } from "../useStudioDraft";
 
 const STARTER = `[narration] Once upon a time, in a small village by the river, there lived an old storyteller.
 
@@ -41,10 +45,12 @@ interface Props {
 }
 
 export default function Studio({ meta, voices, models }: Props) {
-  const [text, setText] = useStored("vs.text", STARTER);
-  const [voiceId, setVoiceId] = useStored("vs.voice", "");
+  const draft = useStudioDraft(STARTER);
+  const { text, setText, voiceId, setVoiceId, speed, setSpeed } = draft;
   const [speaker, setSpeaker] = useStored("vs.speaker", "");
-  const [speed, setSpeed] = useState(1);
+  const [tab, setTab] = useState<"sentences" | "renders">("sentences");
+  const [rendersKey, setRendersKey] = useState(0);
+  const [lexicon, setLexicon] = useState<LexEntry[]>([]);
   const [scope, setScope] = useState<"prefix" | "suffix">("prefix");
   const [plan, setPlan] = useState<SegmentPlan[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -55,8 +61,13 @@ export default function Studio({ meta, voices, models }: Props) {
   const [planTick, setPlanTick] = useState(0);
   const editor = useRef<TagEditorHandle>(null);
   const listRef = useRef<HTMLOListElement>(null);
-  const player = useRef<HTMLAudioElement | null>(null);
   const aliases = useMemo(() => buildAliasMap(meta.emotions), [meta.emotions]);
+
+  const refreshLexicon = useCallback(() => {
+    api.lexicon().then(setLexicon).catch(() => {});
+    setPlanTick((n) => n + 1);
+  }, []);
+  useEffect(() => { api.lexicon().then(setLexicon).catch(() => {}); }, []);
 
   const voice = voices.find((v) => v.id === voiceId) ?? null;
   const speakers = useMemo(
@@ -94,6 +105,7 @@ export default function Studio({ meta, voices, models }: Props) {
       const done = await waitForJob(started.id, setJob);
       if (done.status === "error") setRenderError(done.error);
       setPlanTick((n) => n + 1);
+      setRendersKey((n) => n + 1);
     } catch (e) {
       setRenderError(e instanceof ApiError ? e.message : String(e));
     }
@@ -105,11 +117,8 @@ export default function Studio({ meta, voices, models }: Props) {
     try {
       const started = await api.preview({ ...request, index });
       const done = await waitForJob(started.id);
-      if (done.status === "done") {
-        player.current?.pause();
-        player.current = new Audio(api.jobAudioUrl(done.id));
-        await player.current.play();
-      } else if (done.error) setRenderError(done.error);
+      if (done.status === "done") await playUrl(api.jobAudioUrl(done.id));
+      else if (done.error) setRenderError(done.error);
       setPlanTick((n) => n + 1);
     } catch (e) {
       setRenderError(e instanceof Error ? e.message : String(e));
@@ -151,8 +160,28 @@ export default function Studio({ meta, voices, models }: Props) {
           </div>
         </div>
 
+        {draft.incoming && (
+          <div className="banner" role="status">
+            <span>{draft.incoming.updated_by === "claude" ? "Claude sent a new version of the story" : "The story was changed in another window"} while you were editing.</span>
+            <button className="btn small" onClick={draft.acceptIncoming}>Load the new version</button>
+            <button className="btn ghost small" onClick={draft.keepMine}>Keep mine</button>
+          </div>
+        )}
+        {draft.replaced && !draft.incoming && (
+          <div className="banner banner-claude" role="status">
+            <span>Claude updated the story.</span>
+            <button className="btn ghost small" onClick={draft.undoReplace}>Undo</button>
+            <button className="btn ghost small" onClick={draft.dismissReplace} aria-label="Dismiss">OK</button>
+          </div>
+        )}
+
         <TagEditor ref={editor} value={text} onChange={setText} aliases={aliases}
-          placeholder="Once upon a time… [whisper] then write what is whispered." />
+          placeholder="Once upon a time… [whisper] then write what is whispered."
+          wordPanel={(word, close) => (
+            <WordPanel word={word.text} lexicon={lexicon} onLexiconChange={refreshLexicon} onClose={close}
+              request={{ text: "", voice_id: voice?.id ?? null, speaker: speaker || null, speed }} />
+          )} />
+        <p className="editor-hint muted">Click a word to hear it, or to fix how it is said.</p>
 
         <MoodRibbon segments={plan} selected={selected} onSelect={select} />
 
@@ -172,11 +201,27 @@ export default function Studio({ meta, voices, models }: Props) {
         </details>
       </section>
 
-      <section className="studio-segments" aria-label="Sentences">
-        <div className="seg-head">
-          <h2>{speech.length} {speech.length === 1 ? "sentence" : "sentences"}</h2>
-          {warnings > 0 && <span className="warn-count">{warnings} {warnings === 1 ? "note" : "notes"}</span>}
+      <section className="studio-segments" aria-label="Sentences and renders">
+        <div className="seg-head" role="tablist" aria-label="Right panel">
+          <button role="tab" aria-selected={tab === "sentences"} className={tab === "sentences" ? "tab on" : "tab"}
+            onClick={() => setTab("sentences")}>
+            {speech.length} {speech.length === 1 ? "sentence" : "sentences"}
+          </button>
+          <button role="tab" aria-selected={tab === "renders"} className={tab === "renders" ? "tab on" : "tab"}
+            onClick={() => setTab("renders")}>
+            Recent renders
+          </button>
+          {tab === "sentences" && warnings > 0 && <span className="warn-count">{warnings} {warnings === 1 ? "note" : "notes"}</span>}
         </div>
+        {tab === "renders" ? (
+          <div className="seg-list">
+            <RecentRenders refreshKey={rendersKey} onUseText={(r) => {
+              setText(r.text);
+              if (r.voice_id && voices.some((v) => v.id === r.voice_id)) setVoiceId(r.voice_id);
+              setTab("sentences");
+            }} />
+          </div>
+        ) : (<>
         {parseError && <p className="error">{parseError}</p>}
         <ol className="seg-list" ref={listRef}>
           {speech.map((s) => {
@@ -193,6 +238,9 @@ export default function Studio({ meta, voices, models }: Props) {
                     {s.cached && <span className="seg-ready" title="Already rendered">ready</span>}
                   </div>
                   <p className="seg-text" lang={s.lang}>{s.text}</p>
+                  {s.spoken && s.spoken !== s.text && (
+                    <p className="seg-spoken" lang={s.lang}><span>Spoken as</span> {s.spoken}</p>
+                  )}
                   {s.error ? <p className="seg-error">{s.error}</p> : <p className="seg-engine">{strategyLine(s)}</p>}
                   {s.warnings.map((w) => <p key={w} className="seg-warn">{w}</p>)}
                 </div>
@@ -205,6 +253,7 @@ export default function Studio({ meta, voices, models }: Props) {
             );
           })}
         </ol>
+        </>)}
       </section>
 
       <footer className="transport">

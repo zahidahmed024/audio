@@ -42,6 +42,19 @@ class Sample(BaseModel):
     created: str
 
 
+class VoiceSound(BaseModel):
+    """Sound settings applied after synthesis: tone (pitch) and a 3-band equalizer."""
+    pitch: float = Field(0.0, ge=-6, le=6)        # semitones
+    bass: float = Field(0.0, ge=-12, le=12)       # dB, shelf around 110 Hz
+    mid: float = Field(0.0, ge=-12, le=12)        # dB, presence around 2.5 kHz
+    treble: float = Field(0.0, ge=-12, le=12)     # dB, shelf around 6.5 kHz
+    loudness: float = Field(0.0, ge=-6, le=6)     # dB
+    keep_character: bool = True                   # keep formants when the pitch changes
+
+    def is_flat(self) -> bool:
+        return all(abs(v) < 1e-3 for v in (self.pitch, self.bass, self.mid, self.treble, self.loudness))
+
+
 class VoiceProfile(BaseModel):
     id: str
     name: str
@@ -50,6 +63,7 @@ class VoiceProfile(BaseModel):
     created: str
     description: str | None = None   # e.g. "Male, Bangla (Bangladesh)"
     source: str | None = None        # attribution for voices built from datasets
+    sound: VoiceSound = Field(default_factory=VoiceSound)
     samples: list[Sample] = Field(default_factory=list)
 
 
@@ -111,6 +125,13 @@ class VoiceStore:
         with self._lock:
             profile = self.get(voice_id)
             profile.name = name.strip()[:60] or profile.name
+            self._save(profile)
+            return profile
+
+    def set_sound(self, voice_id: str, sound: VoiceSound) -> VoiceProfile:
+        with self._lock:
+            profile = self.get(voice_id)
+            profile.sound = sound
             self._save(profile)
             return profile
 

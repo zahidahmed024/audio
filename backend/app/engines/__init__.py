@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gc
 import threading
+from typing import Callable
 
 from .base import EngineError, ModelInfo, TTSEngine
 from .f5 import F5Engine
@@ -54,15 +55,16 @@ class EngineManager:
             except ImportError:
                 pass
 
-    def use(self, model: ModelInfo) -> "_Lease":
-        return _Lease(self, model)
+    def use(self, model: ModelInfo, factory: Callable[[ModelInfo], object] | None = None) -> "_Lease":
+        """Lease a loaded model. `factory` builds non-TTS models (speech-to-text) under the same one-model rule."""
+        return _Lease(self, model, factory)
 
-    def _acquire(self, model: ModelInfo) -> TTSEngine:
+    def _acquire(self, model: ModelInfo, factory=None) -> TTSEngine:
         self._lock.acquire()
         try:
             if self._engine is None or self._engine.model.id != model.id or self._engine.model.path != model.path:
                 self.unload()
-                engine = create_engine(model)
+                engine = (factory or create_engine)(model)
                 engine.load(self._device_resolver())
                 self._engine = engine
             return self._engine
@@ -72,12 +74,13 @@ class EngineManager:
 
 
 class _Lease:
-    def __init__(self, manager: EngineManager, model: ModelInfo):
+    def __init__(self, manager: EngineManager, model: ModelInfo, factory=None):
         self.manager = manager
         self.model = model
+        self.factory = factory
 
     def __enter__(self) -> TTSEngine:
-        return self.manager._acquire(self.model)
+        return self.manager._acquire(self.model, self.factory)
 
     def __exit__(self, *exc) -> None:
         self.manager._lock.release()

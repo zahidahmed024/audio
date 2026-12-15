@@ -82,7 +82,7 @@ export default function App() {
         ) : page === "models" ? (
           <Models models={models} refresh={refreshModels} />
         ) : (
-          <SettingsPage meta={meta} refreshModels={refreshModels} />
+          <SettingsPage meta={meta} models={models} voices={voices} refreshModels={refreshModels} />
         )}
       </main>
     </div>

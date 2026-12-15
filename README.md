@@ -44,9 +44,52 @@ Round brackets become a tag only when their content is a mood word. Text like "(
 
 ## How moods work
 
-A cloning engine copies the style of the sample it is given. When you record an angry sample, angry sentences use it and come out angry in your voice. When a mood has no sample, the app uses your neutral sample and adds an approximate effect (speed, pitch, loudness, and a breathy filter for whisper). You can turn that effect off in Settings. Each sentence in the Studio shows which sample and method it used.
+A cloning engine copies the style of the sample it is given. When you record an angry sample, angry sentences use it and come out angry in your voice. When a mood has no sample, the app uses your neutral sample and adds an approximate effect (speed, pitch, loudness, and a breathy filter for whisper). Adjust each effect under **Mood effects** on the Settings page, and use **Try** to hear it. You can also turn the effect off. Each sentence in the Studio shows which sample and method it used.
 
 A cloning model can only read its own languages, so record samples in the language of each model. For example, F5-Hindi cannot read an English transcript.
+
+## Fixing words and shaping the sound
+
+- **Hear a word:** click a word in the Studio editor. A panel opens over it with **Play**.
+- **Fix how a word is said:** in the same panel, write it the way it sounds under **Say it as**, for example "AI" as "এ আই", then **Save fix**. Every story uses the fix, and the sentence list shows "Spoken as". All fixes are listed under **Pronunciation** on the Settings page.
+- **Numbers:** digits in Bangla and Hindi sentences are read as words, so ১৯৭১ becomes উনিশশো একাত্তর and ৳৫০০ becomes পাঁচশো টাকা. The sentence list shows this as "Spoken as". To read a number another way, write it as words.
+- **Voice sound:** each voice has a **Sound** panel on the Voices page, with pitch, bass, middle, treble and loudness, plus presets such as Deeper and Warm narrator. **Preview** plays the voice with the new sound before you save.
+- **Recent renders:** the Studio's right panel lists every finished render, including those Claude made, with a player, Download and **Use this text**.
+
+## Use with Claude
+
+Claude can write a story, check it, render it, listen to the result and fix words that came out wrong. It uses the same app as the browser, through a local MCP server ([backend/mcp_server.py](backend/mcp_server.py)). The server only talks to the running app, so the browser and Claude share one queue and one model in memory. If the app is not running, the server starts it with `./dev.sh --build`.
+
+**Claude Code:** the project includes [.mcp.json](.mcp.json). Start Claude Code in this folder and approve the `voice-studio` server when asked.
+
+**Claude desktop app:** add this to `~/Library/Application Support/Claude/claude_desktop_config.json`, then restart the app:
+
+```json
+{
+  "mcpServers": {
+    "voice-studio": {
+      "command": "/Users/zahid/.local/bin/uv",
+      "args": ["run", "--directory", "/Users/zahid/Desktop/zahid/audio/backend", "--extra", "engines", "python", "mcp_server.py"]
+    }
+  }
+}
+```
+
+What Claude can do:
+
+| Tool | What it does |
+|---|---|
+| `check_script` | Shows how a script splits into sentences, with language, mood, engine, warnings and errors. Nothing is rendered. |
+| `render_story`, `wait_for_job` | Renders the story and returns the audio file path and each sentence's start and end time. |
+| `listen` | Speech-to-text on a render: what was heard, a score, and the words that differ. `install_listening` downloads Whisper large-v3-turbo (1.6 GB, MIT) once. |
+| `set_pronunciation`, `say` | Fixes a word for every story, and plays a short test phrase. |
+| `open_in_studio`, `read_studio` | Puts a story into the Studio editor for you to review. Reads it back with your edits. |
+| `set_voice_sound`, `set_mood_effect` | Changes a voice's sound or a mood effect. |
+| `list_voices`, `list_moods`, `list_renders`, `studio_status` | Reads the current state. |
+
+Example request: "Write a 2-minute Bangla bedtime story with a whispered part, render it with Arif using SPRING F5, listen to it, and fix any words that came out wrong."
+
+When Claude puts a story into the editor, the Studio shows "Claude updated the story" with **Undo**. If you were typing at that moment, it asks whether to load Claude's version or keep yours.
 
 ## Speed on this Mac
 
@@ -70,17 +113,20 @@ Only clone voices you own, or voices whose speaker has given you permission.
 
 ## Ready-made voices
 
-The Voices page includes seven male voices built from short clips of openly licensed speech datasets. Each voice page shows its source.
+The Voices page includes twelve voices built from short clips of openly licensed speech datasets. Each voice page shows its source.
 
 | Voice | Language of its sample | Source and license |
 |---|---|---|
+| Nusrat, Mithila, Farzana (female); Imran, Sabbir (male) | Bangla (Bangladesh), with neutral, happy, sad, angry, fear and surprise samples | SUBESCO, the SUST Bangla Emotional Speech Corpus, CC BY 4.0. Credit the corpus (Sultana et al., 2021, [doi:10.5281/zenodo.4526477](https://doi.org/10.5281/zenodo.4526477)) if you share audio. |
 | Arif, Tanvir, Rashed | Bangla (Bangladesh) | OpenSLR 37, CC BY-SA 4.0. Credit the dataset if you share audio. |
 | Sourav | Bangla (Kolkata) | OpenSLR 37, CC BY-SA 4.0 |
 | Anirban | Bangla | IndicTTS Bengali (IIT Madras), CC BY 4.0 |
 | Rajesh | Hindi | IndicTTS Hindi (IIT Madras). Check the dataset card. |
 | Daniel | English, with neutral, happy, sad and whisper samples | Expresso (Meta), CC BY-NC 4.0: non-commercial use only |
 
-Only Daniel has real mood samples. The other voices use the sound-effect fallback for moods. A voice with a sample in one language speaks other languages best with **SPRING F5**, because that model reads Bangla, Hindi and English transcripts.
+The SUBESCO voices and Daniel have real mood samples. Their moods come from the actor's own voice. The other voices, and moods a voice has no sample for (such as whisper for the SUBESCO voices), use the sound-effect fallback. A voice with a sample in one language speaks other languages best with **SPRING F5**, because that model reads Bangla, Hindi and English transcripts.
+
+Voice cloning needs a cloning model. If the Bangla engine on the Settings page is **MMS Bangla**, every Bangla sentence is read in MMS's own fixed voice, whichever voice you pick.
 
 ## Project layout
 
@@ -90,17 +136,23 @@ backend/app/
   emotions.py        mood words in 3 languages, effect presets, descriptions
   engines/           f5.py (cloning), parler.py (described voices), hf_pipeline.py (MMS/VITS)
   render.py          routing, mood strategy, cache, joining
-  voices.py          voice profiles and samples
+  voices.py          voice profiles, samples and sound settings
+  lexicon.py         pronunciation fixes
+  listen.py          speech-to-text checks (Whisper)
+  renders.py         saved renders; studio_draft.py: the shared Studio text
   models_registry.py catalog, Hugging Face search, detection, download
+backend/mcp_server.py MCP server that lets Claude use the app
 frontend/src/        React UI: Studio, Voices, Models, Settings
 data/                models, voices, cache, outputs (not in git)
 ```
 
 ## Tests
 
+The tests use a throwaway data folder, so they never touch your voices or settings.
+
 ```bash
 cd backend
-uv run --extra engines --group dev pytest           # parser, voices, engine helpers
+uv run --extra engines --group dev pytest           # parser, voices, pronunciation, sound, MCP tools
 uv run --extra engines python scripts/smoke.py      # each installed model speaks a test sentence
 uv run --extra engines --group dev python scripts/e2e.py   # full API run: voice, samples, story, cache
 ```

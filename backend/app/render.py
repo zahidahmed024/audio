@@ -10,16 +10,18 @@ from typing import Callable
 import numpy as np
 
 from . import audio_utils
-from .config import CACHE_DIR, OUTPUT_SR, Settings, load_settings
+from .config import CACHE_DIR, OUTPUT_SR, ProsodyOverride, Settings, load_settings
 from .emotions import PROSODY, Prosody
 from .engines import EngineManager, create_engine
 from .engines.base import EngineError, SynthRequest, VoiceRef
 from .langdetect import LANGUAGE_NAMES
+from .lexicon import Lexicon
+from .numbers import spell_numbers
 from .models_registry import InstalledModel, Registry
 from .script_parser import Segment
-from .voices import VoiceError, VoiceStore
+from .voices import VoiceError, VoiceSound, VoiceStore
 
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 SEGMENT_TARGET_DB = -20.0
 
 
@@ -33,6 +35,10 @@ class RenderOptions:
     speaker: str | None = None
     speed: float = 1.0
     engines: dict[str, str] = field(default_factory=dict)  # per-language model override
+    sound: VoiceSound | None = None          # preview a voice sound without saving it
+    prosody: dict[str, ProsodyOverride] = field(default_factory=dict)  # preview mood effects without saving
+    force_effect: bool = False               # use the mood effect even when a mood sample exists
+    use_lexicon: bool = True                 # False plays words as written, ignoring pronunciation fixes
 
 
 @dataclass
@@ -43,6 +49,7 @@ class SegmentPlan:
     lang: str
     emotion: str
     pause_after: float
+    spoken: str = ""              # text after the pronunciation list; what the engine reads
     model_id: str | None = None
     model_name: str | None = None
     strategy: str = "none"        # sample | description | dsp | none
@@ -51,6 +58,8 @@ class SegmentPlan:
     error: str | None = None
     cached: bool = False
     duration: float = 0.0
+    start: float = 0.0            # position in the joined audio, seconds
+    end: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -63,26 +72,33 @@ class _Work:
     voice: VoiceRef | None
     sample_sha: str | None
     key: str | None = None
+    sound: VoiceSound | None = None
 
 
-def prosody_for(emotion: str, settings: Settings) -> Prosody:
-    if emotion in settings.prosody:
-        return Prosody(**settings.prosody[emotion].model_dump())
+def prosody_for(emotion: str, settings: Settings, overrides: dict[str, ProsodyOverride] | None = None) -> Prosody:
+    for source in (overrides or {}, settings.prosody):
+        if emotion in source:
+            return Prosody(**source[emotion].model_dump())
     return PROSODY.get(emotion, Prosody())
 
 
 class Renderer:
-    def __init__(self, registry: Registry, manager: EngineManager, voices: VoiceStore):
+    def __init__(self, registry: Registry, manager: EngineManager, voices: VoiceStore,
+                 lexicon: Lexicon | None = None):
         self.registry = registry
         self.manager = manager
         self.voices = voices
+        self.lexicon = lexicon or Lexicon()
 
     # -- planning -----------------------------------------------------------
     def _plan_one(self, seg: Segment, opts: RenderOptions, settings: Settings) -> _Work:
         plan = SegmentPlan(index=seg.index, kind=seg.kind, text=seg.text, lang=seg.lang, emotion=seg.emotion,
-                           pause_after=seg.pause_after)
+                           pause_after=seg.pause_after, spoken=seg.text)
         if seg.kind != "speech":
             return _Work(plan, None, None, None)
+        if opts.use_lexicon:
+            plan.spoken, _ = self.lexicon.apply(seg.text, seg.lang)
+        plan.spoken = spell_numbers(plan.spoken, seg.lang)
         model = self.registry.engine_for(seg.lang, opts.engines.get(seg.lang))
         if model is None:
             plan.error = (f"No model installed for {LANGUAGE_NAMES.get(seg.lang, seg.lang)}. "
@@ -91,7 +107,7 @@ class Renderer:
         plan.model_id, plan.model_name = model.id, model.name
         probe = create_engine(model.info())
         caps = probe.caps
-        unknown = probe.unknown_chars(seg.text)
+        unknown = probe.unknown_chars(plan.spoken)
         if unknown:
             plan.warnings.append(f"{model.name} cannot read: {' '.join(sorted(unknown)[:12])}. "
                                  "These letters are skipped.")
@@ -119,6 +135,8 @@ class Renderer:
                 plan.strategy = "dsp" if (settings.prosody_fallback and emotional) else "none"
                 if seg.emotion not in ("narration",):
                     plan.warnings.append(f"No '{seg.emotion}' sample. Record one for a real {seg.emotion} voice.")
+            if opts.force_effect and emotional:
+                plan.strategy = "dsp"
             if sample.lang not in model.languages:
                 plan.warnings.append(
                     f"{model.name} cannot read your {LANGUAGE_NAMES[sample.lang]} sample's transcript. "
@@ -126,10 +144,17 @@ class Renderer:
             elif sample.lang != seg.lang:
                 plan.warnings.append(f"Uses your {LANGUAGE_NAMES[sample.lang]} sample for "
                                      f"{LANGUAGE_NAMES[seg.lang]} text.")
+            sound = opts.sound
+            if sound is None:
+                try:
+                    sound = self.voices.get(opts.voice_id).sound
+                except VoiceError:
+                    sound = None
+            return _Work(plan, model, voice, sha, sound=None if sound is None or sound.is_flat() else sound)
         elif caps.emotion_mode == "description":
             plan.strategy = "description"
         else:
-            plan.strategy = "dsp" if (settings.prosody_fallback and emotional) else "none"
+            plan.strategy = "dsp" if ((settings.prosody_fallback or opts.force_effect) and emotional) else "none"
             if emotional and seg.emotion != "narration":
                 plan.warnings.append(f"{model.name} has a fixed voice; '{seg.emotion}' is an approximate effect.")
         return _Work(plan, model, voice, sha)
@@ -144,10 +169,10 @@ class Renderer:
         return [w.plan for w in works]
 
     def _cache_key(self, w: _Work, opts: RenderOptions, settings: Settings) -> str:
-        prosody = prosody_for(w.plan.emotion, settings)
+        prosody = prosody_for(w.plan.emotion, settings, opts.prosody)
         payload = {
             "v": CACHE_VERSION, "model": w.model.id, "repo": w.model.repo, "ckpt": w.model.config.get("ckpt"),
-            "text": w.plan.text, "lang": w.plan.lang, "emotion": w.plan.emotion, "strategy": w.plan.strategy,
+            "text": w.plan.spoken, "sound": w.sound.model_dump() if w.sound else None, "lang": w.plan.lang, "emotion": w.plan.emotion, "strategy": w.plan.strategy,
             "sample": w.sample_sha, "speaker": opts.speaker if w.model.family == "parler" else None,
             "speed": round(opts.speed, 3), "nfe": settings.nfe_step if w.model.family == "f5" else None,
             "prosody": asdict(prosody),
@@ -160,7 +185,7 @@ class Renderer:
         x = audio_utils.resample(result_audio.astype(np.float32), sr, OUTPUT_SR)
         x = audio_utils.trim_silence(x, OUTPUT_SR)
         x = audio_utils.normalize(x, SEGMENT_TARGET_DB)
-        prosody = prosody_for(w.plan.emotion, settings)
+        prosody = prosody_for(w.plan.emotion, settings, opts.prosody)
         speed_scale = 1.0 if native_speed else opts.speed
         if w.plan.strategy == "dsp":
             x = audio_utils.apply_prosody(x, OUTPUT_SR, prosody, speed_scale=speed_scale)
@@ -169,6 +194,8 @@ class Renderer:
                 x = audio_utils.change_speed(x, OUTPUT_SR, speed_scale)
             if abs(prosody.gain_db) > 1e-3:
                 x = x * (10 ** (prosody.gain_db / 20))
+        if w.sound is not None:
+            x = audio_utils.apply_voice_sound(x, OUTPUT_SR, w.sound)
         peak = float(np.max(np.abs(x))) if x.size else 0.0
         if peak > 0.98:
             x = x * (0.98 / peak)
@@ -212,7 +239,7 @@ class Renderer:
                     if cancelled():
                         raise RenderCancelled()
                     req = SynthRequest(
-                        text=w.plan.text, lang=w.plan.lang, emotion=w.plan.emotion, voice=w.voice,
+                        text=w.plan.spoken, lang=w.plan.lang, emotion=w.plan.emotion, voice=w.voice,
                         speaker=opts.speaker, speed=opts.speed if native_speed else 1.0,
                         quality_steps=settings.nfe_step,
                     )
@@ -226,6 +253,13 @@ class Renderer:
                         progress(done, total, plans)
 
         parts = []
+        pos = 0
         for w in works:
-            parts.append((audio.get(w.plan.index, np.zeros(0, np.float32)), w.plan.pause_after))
+            x = audio.get(w.plan.index, np.zeros(0, np.float32))
+            parts.append((x, w.plan.pause_after))
+            w.plan.start = round(pos / OUTPUT_SR, 3)
+            pos += len(x)
+            w.plan.end = round(pos / OUTPUT_SR, 3)
+            if w.plan.pause_after > 0:
+                pos += len(audio_utils.silence(OUTPUT_SR, w.plan.pause_after))
         return audio_utils.concat(parts, OUTPUT_SR), plans
