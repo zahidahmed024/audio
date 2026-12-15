@@ -52,7 +52,7 @@ class SegmentPlan:
     spoken: str = ""              # text after the pronunciation list; what the engine reads
     model_id: str | None = None
     model_name: str | None = None
-    strategy: str = "none"        # sample | description | dsp | none
+    strategy: str = "none"        # sample | tag | description | dsp | none
     sample: str | None = None     # "angry/bn" of the voice sample used
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
@@ -118,8 +118,12 @@ class Renderer:
                 plan.error = (f"{model.name} speaks in your voice. Choose a voice in the Voice menu, "
                               "or create one on the Voices page.")
                 return _Work(plan, model, None, None)
+            # Tag engines (Indic-Mio) take only the speaker from the sample, never its transcript,
+            # so a sample in any language is as good as one in the sentence's language.
+            tags = caps.emotion_mode == "tags"
             try:
-                picked = self.voices.pick(opts.voice_id, seg.emotion, seg.lang, model.languages)
+                picked = self.voices.pick(opts.voice_id, seg.emotion, seg.lang,
+                                          list(LANGUAGE_NAMES) if tags else model.languages)
             except VoiceError as exc:
                 plan.error = str(exc)
                 return _Work(plan, model, None, None)
@@ -129,7 +133,16 @@ class Renderer:
             sample, voice, matched = picked
             sha = sample.sha256
             plan.sample = f"{sample.emotion}/{sample.lang}"
-            if matched:
+            if tags:
+                if probe.emotion_tag(seg.emotion, seg.lang):
+                    plan.strategy = "tag"
+                elif seg.emotion in ("neutral", "narration"):
+                    plan.strategy = "none"
+                else:
+                    plan.strategy = "dsp" if settings.prosody_fallback else "none"
+                    plan.warnings.append(f"{model.name} has no '{seg.emotion}' mood in "
+                                         f"{LANGUAGE_NAMES[seg.lang]}. An approximate effect is used.")
+            elif matched:
                 plan.strategy = "sample"
             else:
                 plan.strategy = "dsp" if (settings.prosody_fallback and emotional) else "none"
@@ -137,11 +150,11 @@ class Renderer:
                     plan.warnings.append(f"No '{seg.emotion}' sample. Record one for a real {seg.emotion} voice.")
             if opts.force_effect and emotional:
                 plan.strategy = "dsp"
-            if sample.lang not in model.languages:
+            if not tags and sample.lang not in model.languages:
                 plan.warnings.append(
                     f"{model.name} cannot read your {LANGUAGE_NAMES[sample.lang]} sample's transcript. "
                     f"Record a {LANGUAGE_NAMES[seg.lang]} sample for this voice, or the result may be garbled.")
-            elif sample.lang != seg.lang:
+            elif not tags and sample.lang != seg.lang:
                 plan.warnings.append(f"Uses your {LANGUAGE_NAMES[sample.lang]} sample for "
                                      f"{LANGUAGE_NAMES[seg.lang]} text.")
             sound = opts.sound
@@ -177,6 +190,10 @@ class Renderer:
             "speed": round(opts.speed, 3), "nfe": settings.nfe_step if w.model.family == "f5" else None,
             "prosody": asdict(prosody),
         }
+        if w.model.family == "mio":
+            from .engines.mio import ENGINE_REV
+
+            payload["engine_rev"] = ENGINE_REV  # only for Mio, so other cached sentences stay valid
         return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:32]
 
     # -- rendering ----------------------------------------------------------
@@ -238,8 +255,13 @@ class Renderer:
                 for w in group:
                     if cancelled():
                         raise RenderCancelled()
+                    # A tag engine adds its mood tag from the emotion. When the effect is used
+                    # instead, ask for plain speech so the mood is not applied twice.
+                    emotion = w.plan.emotion
+                    if w.plan.strategy == "dsp" and engine.caps.emotion_mode == "tags":
+                        emotion = "neutral"
                     req = SynthRequest(
-                        text=w.plan.spoken, lang=w.plan.lang, emotion=w.plan.emotion, voice=w.voice,
+                        text=w.plan.spoken, lang=w.plan.lang, emotion=emotion, voice=w.voice,
                         speaker=opts.speaker, speed=opts.speed if native_speed else 1.0,
                         quality_steps=settings.nfe_step,
                     )

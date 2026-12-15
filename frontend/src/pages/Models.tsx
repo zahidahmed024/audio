@@ -16,6 +16,7 @@ function langList(langs: Lang[]) {
 function capsText(m: InstalledModel): string {
   if (m.family === "asr") return "Speech-to-text. Claude uses it to check how words were said. It does not speak.";
   if (!m.caps) return "";
+  if (m.caps.cloning && m.caps.emotion_mode === "tags") return "Clones your voice from a sample; moods come from the model";
   if (m.caps.cloning) return "Clones your voice and its mood from samples";
   if (m.caps.emotion_mode === "description") return "Preset storyteller voices; mood from a description";
   return "One fixed voice; mood is an approximate effect";
@@ -220,7 +221,7 @@ function HubSearch({ onInstall }: { onInstall: (repo: string, langs?: Lang[], co
           <h3>{inspection.repo}</h3>
           {inspection.supported ? (
             <>
-              <p>Kind: {inspection.family === "f5" ? "F5-TTS voice cloning" : inspection.family === "parler" ? "Parler-TTS" : "Transformers TTS (fixed voice)"}
+              <p>Kind: {inspection.family === "f5" ? "F5-TTS voice cloning" : inspection.family === "mio" ? "MioTTS voice cloning with mood tags" : inspection.family === "parler" ? "Parler-TTS" : "Transformers TTS (fixed voice)"}
 . {inspection.size_mb} MB. License: {inspection.license}.{inspection.gated ? " Needs Hugging Face login." : ""}</p>
               <fieldset className="lang-pick">
                 <legend>Languages it speaks</legend>

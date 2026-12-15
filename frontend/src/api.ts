@@ -11,7 +11,7 @@ export interface SegmentPlan {
   pause_after: number;
   model_id: string | null;
   model_name: string | null;
-  strategy: "sample" | "description" | "dsp" | "none";
+  strategy: "sample" | "tag" | "description" | "dsp" | "none";
   sample: string | null;
   warnings: string[];
   error: string | null;

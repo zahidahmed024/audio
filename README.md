@@ -23,6 +23,7 @@ The first start installs PyTorch and the other Python packages, which takes a fe
    - Bangla and Hindi: **IndicF5** (best quality). It is free but gated. Paste a Hugging Face read token on the Models page, then accept the terms at <https://huggingface.co/ai4bharat/IndicF5>.
    - Bangla, Hindi and English without a login: **SPRING F5 (Indic multilingual)**. One model reads all 3 languages, so one set of samples works for every language, and mixed text such as "আজকের meeting টা important ছিল" works. It downloads 5.4 GB once, converts it to a 1.3 GB weights file, and deletes the large download.
    - Hindi without a login, smaller: **F5-Hindi (SPRING Lab)**.
+   - Fast Bangla, Hindi and English without a login: **Indic-Mio**. It is about 12 times faster than SPRING F5 and reads moods from the model itself (happy, sad, angry, fear and surprise; whisper in English only). Your voice sample sets the voice's sound only: every voice gets the same rhythm and timing. It downloads 1.2 GB, plus a 0.5 GB audio decoder, and the first load fetches a 360 MB speech model once.
    - English: **F5-TTS v1**.
    - **MMS** models are tiny fallbacks with one fixed voice.
 2. **Voices page:** create a voice, then record a **Neutral** sample in each language you write in. Then add more moods, such as **Whisper** and **Angry**.
@@ -45,6 +46,8 @@ Round brackets become a tag only when their content is a mood word. Text like "(
 ## How moods work
 
 A cloning engine copies the style of the sample it is given. When you record an angry sample, angry sentences use it and come out angry in your voice. When a mood has no sample, the app uses your neutral sample and adds an approximate effect (speed, pitch, loudness, and a breathy filter for whisper). Adjust each effect under **Mood effects** on the Settings page, and use **Try** to hear it. You can also turn the effect off. Each sentence in the Studio shows which sample and method it used.
+
+**Indic-Mio** works differently: it takes only the sound of the voice from your sample, and the model itself acts out the mood. Moods it was not trained on (whisper in Bangla and Hindi, for example) use the effect instead. It sometimes speaks a sentence badly. Edit the sentence a little (a comma, a word) to get a new take. Claude's `listen` tool finds such sentences.
 
 A cloning model can only read its own languages, so record samples in the language of each model. For example, F5-Hindi cannot read an English transcript.
 
@@ -93,7 +96,7 @@ When Claude puts a story into the editor, the Studio shows "Claude updated the s
 
 ## Speed on this Mac
 
-On an M1 with 8 GB of memory, cloning takes about 3 seconds per second of speech at "Fast" quality, and about twice that at "Best". Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
+On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
 
 ## Adding models from Hugging Face
 
@@ -102,12 +105,13 @@ Supported kinds:
 - **F5-TTS checkpoints** with a `vocab.txt` (voice cloning; the model size is read from the weights).
 - **Parler-TTS** models. These need one extra package: `cd backend && uv pip install git+https://github.com/huggingface/parler-tts.git`.
 - **VITS** models such as Meta MMS.
+- **MioTTS / Indic-Mio** models (a Qwen3 model that writes `<|s_0|>` speech tokens). The MioCodec decoder downloads with the model.
 
 Models that need custom code from their repository are refused. Pickle checkpoints (`.pt`) need your confirmation and are loaded with `weights_only=True`.
 
 ## Licenses
 
-Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them.
+Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use.
 
 Only clone voices you own, or voices whose speaker has given you permission.
 
@@ -134,7 +138,7 @@ Voice cloning needs a cloning model. If the Bangla engine on the Settings page i
 backend/app/
   script_parser.py   text and tags into sentences (language, mood, pauses)
   emotions.py        mood words in 3 languages, effect presets, descriptions
-  engines/           f5.py (cloning), parler.py (described voices), hf_pipeline.py (MMS/VITS)
+  engines/           f5.py (cloning), mio.py (Indic-Mio), parler.py (described voices), hf_pipeline.py (MMS/VITS)
   render.py          routing, mood strategy, cache, joining
   voices.py          voice profiles, samples and sound settings
   lexicon.py         pronunciation fixes
@@ -142,6 +146,7 @@ backend/app/
   renders.py         saved renders; studio_draft.py: the shared Studio text
   models_registry.py catalog, Hugging Face search, detection, download
 backend/mcp_server.py MCP server that lets Claude use the app
+backend/vendor/miocodec/ MioCodec decoder source (MIT), copied because its package needs CUDA builds of torch
 frontend/src/        React UI: Studio, Voices, Models, Settings
 data/                models, voices, cache, outputs (not in git)
 ```

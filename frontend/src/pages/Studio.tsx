@@ -24,6 +24,7 @@ function useStored(key: string, initial: string): [string, (v: string) => void] 
 
 const STRATEGY_TEXT: Record<SegmentPlan["strategy"], string> = {
   sample: "your recorded sample",
+  tag: "the model's own mood",
   description: "a described tone",
   dsp: "an approximate effect",
   none: "plain voice",

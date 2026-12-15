@@ -132,6 +132,14 @@ CATALOG: list[CatalogEntry] = [
                 "use_ema": False},
     ),
     CatalogEntry(
+        id="indic-mio", repo="SPRINGLab/Indic-Mio", name="Indic-Mio", family="mio",
+        languages=["bn", "hi", "en"], license="apache-2.0", commercial=True, size_mb=1750,
+        description="Small, fast voice cloning for Bangla, Hindi, English and 20 more Indian languages. "
+                    "Moods come from the model itself (happy, sad, angry, fear, surprise; whisper in English). "
+                    "A voice needs only a sample clip, no transcript. Also downloads its 0.5 GB codec.",
+        allow_patterns=["model.safetensors", "*.json", "merges.txt", "chat_template.jinja", "README.md"],
+    ),
+    CatalogEntry(
         id="f5-bengali-openbible", repo="multilingual-tts/F5-TTS-OpenBible-Bengali",
         name="F5 Bengali (OpenBible)", family="f5", languages=["bn"], license="cc-by-sa-4.0", commercial=True,
         size_mb=5374, heavy=True,
@@ -228,6 +236,17 @@ class RepoInspection(BaseModel):
 
 def slug(repo: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]+", "__", repo.strip())
+
+
+def _has_speech_tokens(repo: str) -> bool:
+    """MioTTS-style models add MioCodec speech tokens <|s_0|> ... <|s_12799|> to the tokenizer."""
+    from huggingface_hub import hf_hub_download
+
+    try:
+        tokens = json.loads(Path(hf_hub_download(repo, "added_tokens.json")).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - any failure means "not a Mio model"
+        return False
+    return "<|s_0|>" in tokens and "<|s_12799|>" in tokens
 
 
 def _detect_languages(repo: str, tags: list[str], card_langs) -> list[str]:
@@ -359,7 +378,10 @@ class Registry:
                 return result
             archs = cfg.get("architectures") or []
             arch = archs[0] if archs else cfg.get("model_type", "unknown")
-            if cfg.get("auto_map"):
+            if "added_tokens.json" in files and _has_speech_tokens(repo):
+                result.family, result.supported = "mio", True
+                result.config = {}
+            elif cfg.get("auto_map"):
                 result.reason = f"'{arch}' needs custom code from the repository. Not supported, for safety."
             elif arch == "ParlerTTSForConditionalGeneration":
                 result.family, result.supported = "parler", True
@@ -369,7 +391,9 @@ class Registry:
                 result.config = {"architecture": arch, "sample_rate": cfg.get("sampling_rate", 16000)}
             else:
                 result.reason = f"No adapter for architecture '{arch}' yet."
-            if result.supported:
+            if result.family == "mio":
+                result.allow_patterns = ["*.safetensors", "*.json", "merges.txt", "chat_template.jinja", "README.md"]
+            elif result.supported:
                 weights = ["*.safetensors"] if has_safetensors else ["*.bin"]
                 result.allow_patterns = ["*.json", "*.model", "*.txt", "README.md", *weights]
                 if not has_safetensors:
@@ -496,6 +520,13 @@ class Registry:
             from .engines.f5 import slim_checkpoint
 
             config["ckpt"] = slim_checkpoint(target, config["ckpt"], bool(config.get("use_ema", True)))
+        if insp.family == "mio":
+            from huggingface_hub import snapshot_download
+
+            from .engines.mio import CODEC_DIR, CODEC_REPO
+
+            snapshot_download(CODEC_REPO, local_dir=str(MODELS_DIR / CODEC_DIR),
+                              allow_patterns=["config.yaml", "model.safetensors", "README.md"])
         if insp.family == "hf_pipeline" and (target / "config.json").exists():
             cfg = json.loads((target / "config.json").read_text(encoding="utf-8"))
             config["sample_rate"] = cfg.get("sampling_rate", config.get("sample_rate", 16000))

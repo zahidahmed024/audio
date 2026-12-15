@@ -82,6 +82,10 @@ class TTSEngine(ABC):
     @abstractmethod
     def synthesize(self, req: SynthRequest) -> SynthResult: ...
 
+    def emotion_tag(self, emotion: str, lang: str) -> str | None:
+        """For emotion_mode "tags": the model's own tag for a mood, or None. Works without loading."""
+        return None
+
     def unknown_chars(self, text: str) -> set[str]:
         """Letters in text that the model cannot read. Works without loading the model."""
         return set()

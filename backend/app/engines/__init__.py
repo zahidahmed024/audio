@@ -9,12 +9,14 @@ from typing import Callable
 from .base import EngineError, ModelInfo, TTSEngine
 from .f5 import F5Engine
 from .hf_pipeline import HFPipelineEngine
+from .mio import MioEngine
 from .parler import ParlerEngine
 
 FAMILIES: dict[str, type[TTSEngine]] = {
     F5Engine.family: F5Engine,
     ParlerEngine.family: ParlerEngine,
     HFPipelineEngine.family: HFPipelineEngine,
+    MioEngine.family: MioEngine,
 }
 
 
