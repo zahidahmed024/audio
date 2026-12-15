@@ -1,0 +1,33 @@
+[project]
+name = "voicestudio"
+version = "0.1.0"
+description = "Local text-to-speech studio for Bangla, Hindi and English with voice cloning and emotion tags"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "pydantic>=2.7",
+    "numpy>=1.26",
+    "soundfile>=0.12",
+    "huggingface_hub>=0.25",
+    "safetensors>=0.4",
+]
+
+[project.optional-dependencies]
+engines = [
+    "torch>=2.3",
+    "torchaudio>=2.3",
+    "transformers>=4.44",
+    "f5-tts>=1.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.uv]
+package = false

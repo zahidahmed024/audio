@@ -1,0 +1,41 @@
+{
+  "en": {
+    "neutral": "The morning train was late again, so I bought a cup of tea and watched the rain fall over the quiet station.",
+    "narration": "Long ago, in a village beside a wide river, there lived a clever old woman who knew a story for every star.",
+    "happy": "Oh, this is wonderful news! I can't stop smiling, today is turning out to be the best day of my life!",
+    "sad": "I waited for you all evening, but you never came. Now the house feels so empty and cold without you.",
+    "angry": "How many times have I told you not to touch my things? I am really tired of this, stop it right now!",
+    "fear": "Did you hear that noise? Someone is outside the door. Please, don't open it, I am so scared.",
+    "surprise": "What? You did all of this by yourself? I can't believe it, I never expected anything like this!",
+    "whisper": "Come closer and keep your voice down. Everyone is asleep, and nobody must know our little secret.",
+    "shout": "Hey! Over here! Run, the bridge is breaking, get off it right now before it falls!",
+    "excited": "We won the match! Can you believe it? Let's go and celebrate with everyone tonight!",
+    "calm": "Breathe in slowly, and let it go. Everything is fine. There is no hurry, we have all the time we need."
+  },
+  "bn": {
+    "neutral": "আজ সকালে ট্রেন আবার দেরি করল, তাই আমি এক কাপ চা নিয়ে স্টেশনে বসে বৃষ্টি দেখছিলাম।",
+    "narration": "অনেক দিন আগে, এক নদীর ধারে ছোট্ট একটি গ্রামে এক বুদ্ধিমতী বুড়ি থাকতেন, যিনি প্রতিটি তারার গল্প জানতেন।",
+    "happy": "কী দারুণ খবর! আমি হাসি থামাতে পারছি না, আজকের দিনটা আমার জীবনের সবচেয়ে সুন্দর দিন!",
+    "sad": "আমি সারা সন্ধ্যা তোমার জন্য অপেক্ষা করেছি, কিন্তু তুমি আসোনি। এখন ঘরটা খুব ফাঁকা লাগছে।",
+    "angry": "কতবার বলেছি আমার জিনিসে হাত দেবে না? আমি সত্যিই বিরক্ত, এখনই এটা বন্ধ করো!",
+    "fear": "তুমি কি শব্দটা শুনলে? দরজার বাইরে কেউ আছে। দয়া করে দরজা খুলো না, আমার খুব ভয় করছে।",
+    "surprise": "কী! তুমি একা এই সব করেছ? আমি বিশ্বাসই করতে পারছি না, এমনটা আমি কখনো ভাবিনি!",
+    "whisper": "কাছে এসো, আস্তে কথা বলো। সবাই ঘুমিয়ে আছে, আমাদের এই গোপন কথা কেউ যেন না জানে।",
+    "shout": "এই! এদিকে! দৌড়াও, সেতুটা ভেঙে পড়ছে, এখনই নেমে এসো!",
+    "excited": "আমরা ম্যাচ জিতে গেছি! বিশ্বাস হচ্ছে? চলো, আজ রাতে সবাই মিলে আনন্দ করি!",
+    "calm": "ধীরে শ্বাস নাও, তারপর ছেড়ে দাও। সব ঠিক আছে। কোনো তাড়া নেই, আমাদের হাতে অনেক সময় আছে।"
+  },
+  "hi": {
+    "neutral": "आज सुबह ट्रेन फिर से देर से आई, इसलिए मैंने एक कप चाय ली और स्टेशन पर बैठकर बारिश देखी।",
+    "narration": "बहुत समय पहले, एक नदी के किनारे बसे छोटे से गाँव में एक समझदार बूढ़ी औरत रहती थी, जिसे हर तारे की कहानी पता थी।",
+    "happy": "यह तो बहुत बढ़िया खबर है! मुझसे मुस्कान रोकी ही नहीं जा रही, आज का दिन सबसे अच्छा है!",
+    "sad": "मैंने पूरी शाम तुम्हारा इंतज़ार किया, लेकिन तुम नहीं आए। अब यह घर बहुत सूना और ठंडा लगता है।",
+    "angry": "कितनी बार कहा है कि मेरी चीज़ों को हाथ मत लगाओ? अब बस बहुत हो गया, इसे अभी बंद करो!",
+    "fear": "क्या तुमने वह आवाज़ सुनी? दरवाज़े के बाहर कोई है। प्लीज़, दरवाज़ा मत खोलना, मुझे बहुत डर लग रहा है।",
+    "surprise": "क्या! तुमने यह सब अकेले किया? मुझे यकीन नहीं हो रहा, मैंने ऐसा कभी सोचा भी नहीं था!",
+    "whisper": "पास आओ और धीरे बोलो। सब सो रहे हैं, हमारे इस राज़ के बारे में किसी को पता नहीं चलना चाहिए।",
+    "shout": "अरे! इधर! भागो, पुल टूट रहा है, अभी तुरंत उससे उतर जाओ!",
+    "excited": "हम मैच जीत गए! यकीन हो रहा है? चलो, आज रात सब मिलकर जश्न मनाते हैं!",
+    "calm": "धीरे से साँस लो, और छोड़ दो। सब ठीक है। कोई जल्दी नहीं है, हमारे पास बहुत समय है।"
+  }
+}

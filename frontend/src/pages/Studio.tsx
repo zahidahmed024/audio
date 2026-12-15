@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, ApiError, LANG_NAMES, waitForJob, type Job, type Meta, type ModelsState, type SegmentPlan, type Voice } from "../api";
+import MoodRibbon from "../components/MoodRibbon";
+import TagEditor, { buildAliasMap, type TagEditorHandle } from "../components/TagEditor";
+import { EMOTION_LABELS, EMOTION_ORDER, emotionColor, inkOn } from "../emotions";
+
+const STARTER = `[narration] Once upon a time, in a small village by the river, there lived an old storyteller.
+
+[whisper] সে রাতে সবাই ঘুমিয়ে পড়লে, সে চুপিচুপি নদীর ধারে যেত।
+কে ওখানে? (ভয়)
+
+राजा ने कहा, मैं तुमसे बहुत नाराज़ हूँ! (गुस्सा)
+
+[pause=1] [happy] And from that day on, the village was never quiet again.`;
+
+function useStored(key: string, initial: string): [string, (v: string) => void] {
+  const [value, setValue] = useState(() => localStorage.getItem(key) ?? initial);
+  return [value, (v: string) => { setValue(v); localStorage.setItem(key, v); }];
+}
+
+const STRATEGY_TEXT: Record<SegmentPlan["strategy"], string> = {
+  sample: "your recorded sample",
+  description: "a described tone",
+  dsp: "an approximate effect",
+  none: "plain voice",
+};
+
+function strategyLine(s: SegmentPlan): string {
+  if (!s.model_name) return "";
+  if (s.strategy === "sample" && s.sample) {
+    const [emo, lang] = s.sample.split("/");
+    return `${s.model_name}, from your ${(EMOTION_LABELS[emo] ?? emo).toLowerCase()} sample in ${LANG_NAMES[lang as "bn"] ?? lang}`;
+  }
+  return `${s.model_name}, ${STRATEGY_TEXT[s.strategy]}`;
+}
+
+interface Props {
+  meta: Meta;
+  voices: Voice[];
+  models: ModelsState;
+}
+
+export default function Studio({ meta, voices, models }: Props) {
+  const [text, setText] = useStored("vs.text", STARTER);
+  const [voiceId, setVoiceId] = useStored("vs.voice", "");
+  const [speaker, setSpeaker] = useStored("vs.speaker", "");
+  const [speed, setSpeed] = useState(1);
+  const [scope, setScope] = useState<"prefix" | "suffix">("prefix");
+  const [plan, setPlan] = useState<SegmentPlan[]>([]);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [job, setJob] = useState<Job | null>(null);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [previewing, setPreviewing] = useState<number | null>(null);
+  const [planTick, setPlanTick] = useState(0);
+  const editor = useRef<TagEditorHandle>(null);
+  const listRef = useRef<HTMLOListElement>(null);
+  const player = useRef<HTMLAudioElement | null>(null);
+  const aliases = useMemo(() => buildAliasMap(meta.emotions), [meta.emotions]);
+
+  const voice = voices.find((v) => v.id === voiceId) ?? null;
+  const speakers = useMemo(
+    () => [...new Set(models.installed.flatMap((m) => (m.status === "ready" ? m.caps?.speakers ?? [] : [])))],
+    [models.installed],
+  );
+  const request = { text, voice_id: voice?.id ?? null, speaker: speaker || null, speed };
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      api.parse(request)
+        .then((r) => { setPlan(r.segments); setParseError(null); })
+        .catch((e) => setParseError(e instanceof Error ? e.message : String(e)));
+    }, 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, voice?.id, speaker, speed, models, planTick]);
+
+  const speech = plan.filter((s) => s.kind === "speech");
+  const blocking = speech.find((s) => s.error);
+  const usesDescription = speech.some((s) => s.strategy === "description");
+  const busy = job?.status === "queued" || job?.status === "running";
+  const warnings = speech.reduce((n, s) => n + s.warnings.length, 0);
+
+  function select(index: number) {
+    setSelected(index);
+    listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
+  async function render() {
+    setRenderError(null);
+    try {
+      const started = await api.render(request);
+      setJob(started);
+      const done = await waitForJob(started.id, setJob);
+      if (done.status === "error") setRenderError(done.error);
+      setPlanTick((n) => n + 1);
+    } catch (e) {
+      setRenderError(e instanceof ApiError ? e.message : String(e));
+    }
+  }
+
+  async function preview(index: number) {
+    setPreviewing(index);
+    setRenderError(null);
+    try {
+      const started = await api.preview({ ...request, index });
+      const done = await waitForJob(started.id);
+      if (done.status === "done") {
+        player.current?.pause();
+        player.current = new Audio(api.jobAudioUrl(done.id));
+        await player.current.play();
+      } else if (done.error) setRenderError(done.error);
+      setPlanTick((n) => n + 1);
+    } catch (e) {
+      setRenderError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPreviewing(null);
+    }
+  }
+
+  return (
+    <div className="studio">
+      <section className="studio-write" aria-label="Story">
+        <header className="page-head">
+          <h1>Studio</h1>
+          <p>Write in Bangla, Hindi or English. Tags in brackets set the mood.</p>
+        </header>
+
+        <div className="tagbar" role="toolbar" aria-label="Insert emotion tag">
+          <div className="scope" role="radiogroup" aria-label="Tag applies to">
+            <button role="radio" aria-checked={scope === "prefix"} className={scope === "prefix" ? "on" : ""}
+              onClick={() => setScope("prefix")} title="Inserts [tag]: applies until the next tag">
+              From here on
+            </button>
+            <button role="radio" aria-checked={scope === "suffix"} className={scope === "suffix" ? "on" : ""}
+              onClick={() => setScope("suffix")} title="Inserts (tag) after the sentence: applies to that sentence only">
+              This sentence
+            </button>
+          </div>
+          <div className="chips">
+            {EMOTION_ORDER.map((e) => {
+              const bg = emotionColor(e);
+              return (
+                <button key={e} className="chip" style={{ background: bg, color: inkOn(bg) }}
+                  onClick={() => editor.current?.insert(scope === "prefix" ? `[${e}]` : `(${e})`, scope)}>
+                  {EMOTION_LABELS[e]}
+                </button>
+              );
+            })}
+            <button className="chip chip-meta" onClick={() => editor.current?.insert("[pause=1]", "prefix")}>Pause</button>
+          </div>
+        </div>
+
+        <TagEditor ref={editor} value={text} onChange={setText} aliases={aliases}
+          placeholder="Once upon a time… [whisper] then write what is whispered." />
+
+        <MoodRibbon segments={plan} selected={selected} onSelect={select} />
+
+        <details className="guide">
+          <summary>How tags work</summary>
+          <dl>
+            <dt><code>[whisper]</code> Once upon a time…</dt>
+            <dd>Square brackets set the mood from here until the next tag. <code>[normal]</code> goes back to neutral.</dd>
+            <dt>now i am mad at you <code>(angry)</code></dt>
+            <dd>Round brackets after a sentence change only that sentence. Words in Bangla and Hindi work too: <code>(রাগ)</code>, <code>(गुस्सा)</code>, <code>(ফিসফিস করে)</code>.</dd>
+            <dt><code>[pause=1.5]</code></dt>
+            <dd>Adds 1.5 seconds of silence.</dd>
+            <dt><code>[en]</code> namaste <code>[auto]</code></dt>
+            <dd>Forces a language. Otherwise the script of each sentence decides.</dd>
+          </dl>
+          <p className="muted">Ordinary brackets, like “(see page 2)”, are read aloud as text.</p>
+        </details>
+      </section>
+
+      <section className="studio-segments" aria-label="Sentences">
+        <div className="seg-head">
+          <h2>{speech.length} {speech.length === 1 ? "sentence" : "sentences"}</h2>
+          {warnings > 0 && <span className="warn-count">{warnings} {warnings === 1 ? "note" : "notes"}</span>}
+        </div>
+        {parseError && <p className="error">{parseError}</p>}
+        <ol className="seg-list" ref={listRef}>
+          {speech.map((s) => {
+            const color = emotionColor(s.emotion);
+            return (
+              <li key={s.index} data-index={s.index}
+                className={`seg${selected === s.index ? " selected" : ""}${s.error ? " has-error" : ""}`}
+                onClick={() => setSelected(s.index)}>
+                <span className="seg-mood" style={{ background: color }} aria-hidden="true" />
+                <div className="seg-body">
+                  <div className="seg-tags">
+                    <span className="seg-emotion">{EMOTION_LABELS[s.emotion] ?? s.emotion}</span>
+                    <span className="seg-lang">{LANG_NAMES[s.lang]}</span>
+                    {s.cached && <span className="seg-ready" title="Already rendered">ready</span>}
+                  </div>
+                  <p className="seg-text" lang={s.lang}>{s.text}</p>
+                  {s.error ? <p className="seg-error">{s.error}</p> : <p className="seg-engine">{strategyLine(s)}</p>}
+                  {s.warnings.map((w) => <p key={w} className="seg-warn">{w}</p>)}
+                </div>
+                <button className="icon-btn" disabled={!!s.error || previewing !== null || busy}
+                  aria-label={`Play sentence ${s.index + 1}`} title="Play this sentence"
+                  onClick={(e) => { e.stopPropagation(); preview(s.index); }}>
+                  {previewing === s.index ? <span className="spinner" /> : <PlayIcon />}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      <footer className="transport">
+        <label className="field">
+          <span>Voice</span>
+          <select value={voice?.id ?? ""} onChange={(e) => setVoiceId(e.target.value)}>
+            <option value="">No voice selected</option>
+            {voices.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.samples.length} samples)</option>)}
+          </select>
+        </label>
+        {usesDescription && speakers.length > 0 && (
+          <label className="field">
+            <span>Storyteller</span>
+            <select value={speaker} onChange={(e) => setSpeaker(e.target.value)}>
+              <option value="">Default for language</option>
+              {speakers.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+        )}
+        <label className="field field-speed">
+          <span>Speed {speed.toFixed(2)}×</span>
+          <input type="range" min={0.7} max={1.3} step={0.05} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} />
+        </label>
+
+        <div className="transport-main">
+          {busy ? (
+            <>
+              <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={job!.total} aria-valuenow={job!.done}>
+                <div style={{ width: `${Math.round(job!.progress * 100)}%` }} />
+              </div>
+              <span className="progress-label">Rendering {job!.done} of {job!.total}</span>
+              <button className="btn ghost" onClick={() => api.cancelJob(job!.id)}>Cancel</button>
+            </>
+          ) : (
+            <button className="btn primary" disabled={!speech.length || !!blocking} onClick={render}
+              title={blocking?.error ?? undefined}>
+              Render story
+            </button>
+          )}
+          {job?.status === "done" && job.output && !busy && (
+            <div className="result">
+              <audio controls src={api.jobAudioUrl(job.id)} />
+              <a className="btn ghost" href={api.jobAudioUrl(job.id, true)}>Download</a>
+            </div>
+          )}
+        </div>
+        {(renderError || blocking) && (
+          <p className="error transport-error">{renderError ?? `Sentence ${blocking!.index + 1}: ${blocking!.error}`}</p>
+        )}
+      </footer>
+    </div>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+      <path d="M6 4.5v11l9-5.5z" fill="currentColor" />
+    </svg>
+  );
+}

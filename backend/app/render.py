@@ -1,0 +1,231 @@
+"""Render pipeline: route segments to engines, apply emotion, cache, and join the audio."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass, field
+from typing import Callable
+
+import numpy as np
+
+from . import audio_utils
+from .config import CACHE_DIR, OUTPUT_SR, Settings, load_settings
+from .emotions import PROSODY, Prosody
+from .engines import EngineManager, create_engine
+from .engines.base import EngineError, SynthRequest, VoiceRef
+from .langdetect import LANGUAGE_NAMES
+from .models_registry import InstalledModel, Registry
+from .script_parser import Segment
+from .voices import VoiceError, VoiceStore
+
+CACHE_VERSION = 3
+SEGMENT_TARGET_DB = -20.0
+
+
+class RenderCancelled(Exception):
+    pass
+
+
+@dataclass
+class RenderOptions:
+    voice_id: str | None = None
+    speaker: str | None = None
+    speed: float = 1.0
+    engines: dict[str, str] = field(default_factory=dict)  # per-language model override
+
+
+@dataclass
+class SegmentPlan:
+    index: int
+    kind: str
+    text: str
+    lang: str
+    emotion: str
+    pause_after: float
+    model_id: str | None = None
+    model_name: str | None = None
+    strategy: str = "none"        # sample | description | dsp | none
+    sample: str | None = None     # "angry/bn" of the voice sample used
+    warnings: list[str] = field(default_factory=list)
+    error: str | None = None
+    cached: bool = False
+    duration: float = 0.0
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+@dataclass
+class _Work:
+    plan: SegmentPlan
+    model: InstalledModel | None
+    voice: VoiceRef | None
+    sample_sha: str | None
+    key: str | None = None
+
+
+def prosody_for(emotion: str, settings: Settings) -> Prosody:
+    if emotion in settings.prosody:
+        return Prosody(**settings.prosody[emotion].model_dump())
+    return PROSODY.get(emotion, Prosody())
+
+
+class Renderer:
+    def __init__(self, registry: Registry, manager: EngineManager, voices: VoiceStore):
+        self.registry = registry
+        self.manager = manager
+        self.voices = voices
+
+    # -- planning -----------------------------------------------------------
+    def _plan_one(self, seg: Segment, opts: RenderOptions, settings: Settings) -> _Work:
+        plan = SegmentPlan(index=seg.index, kind=seg.kind, text=seg.text, lang=seg.lang, emotion=seg.emotion,
+                           pause_after=seg.pause_after)
+        if seg.kind != "speech":
+            return _Work(plan, None, None, None)
+        model = self.registry.engine_for(seg.lang, opts.engines.get(seg.lang))
+        if model is None:
+            plan.error = (f"No model installed for {LANGUAGE_NAMES.get(seg.lang, seg.lang)}. "
+                          "Install one on the Models page.")
+            return _Work(plan, None, None, None)
+        plan.model_id, plan.model_name = model.id, model.name
+        probe = create_engine(model.info())
+        caps = probe.caps
+        unknown = probe.unknown_chars(seg.text)
+        if unknown:
+            plan.warnings.append(f"{model.name} cannot read: {' '.join(sorted(unknown)[:12])}. "
+                                 "These letters are skipped.")
+        voice, sha = None, None
+        emotional = seg.emotion not in ("neutral",)
+        if caps.cloning:
+            if not opts.voice_id:
+                plan.error = (f"{model.name} speaks in your voice. Choose a voice in the Voice menu, "
+                              "or create one on the Voices page.")
+                return _Work(plan, model, None, None)
+            try:
+                picked = self.voices.pick(opts.voice_id, seg.emotion, seg.lang, model.languages)
+            except VoiceError as exc:
+                plan.error = str(exc)
+                return _Work(plan, model, None, None)
+            if picked is None:
+                plan.error = "The voice profile has no samples yet. Record at least a neutral sample."
+                return _Work(plan, model, None, None)
+            sample, voice, matched = picked
+            sha = sample.sha256
+            plan.sample = f"{sample.emotion}/{sample.lang}"
+            if matched:
+                plan.strategy = "sample"
+            else:
+                plan.strategy = "dsp" if (settings.prosody_fallback and emotional) else "none"
+                if seg.emotion not in ("narration",):
+                    plan.warnings.append(f"No '{seg.emotion}' sample. Record one for a real {seg.emotion} voice.")
+            if sample.lang not in model.languages:
+                plan.warnings.append(
+                    f"{model.name} cannot read your {LANGUAGE_NAMES[sample.lang]} sample's transcript. "
+                    f"Record a {LANGUAGE_NAMES[seg.lang]} sample for this voice, or the result may be garbled.")
+            elif sample.lang != seg.lang:
+                plan.warnings.append(f"Uses your {LANGUAGE_NAMES[sample.lang]} sample for "
+                                     f"{LANGUAGE_NAMES[seg.lang]} text.")
+        elif caps.emotion_mode == "description":
+            plan.strategy = "description"
+        else:
+            plan.strategy = "dsp" if (settings.prosody_fallback and emotional) else "none"
+            if emotional and seg.emotion != "narration":
+                plan.warnings.append(f"{model.name} has a fixed voice; '{seg.emotion}' is an approximate effect.")
+        return _Work(plan, model, voice, sha)
+
+    def plan(self, segments: list[Segment], opts: RenderOptions) -> list[SegmentPlan]:
+        settings = load_settings()
+        works = [self._plan_one(s, opts, settings) for s in segments]
+        for w in works:
+            if w.model and not w.plan.error:
+                w.key = self._cache_key(w, opts, settings)
+                w.plan.cached = (CACHE_DIR / f"{w.key}.wav").exists()
+        return [w.plan for w in works]
+
+    def _cache_key(self, w: _Work, opts: RenderOptions, settings: Settings) -> str:
+        prosody = prosody_for(w.plan.emotion, settings)
+        payload = {
+            "v": CACHE_VERSION, "model": w.model.id, "repo": w.model.repo, "ckpt": w.model.config.get("ckpt"),
+            "text": w.plan.text, "lang": w.plan.lang, "emotion": w.plan.emotion, "strategy": w.plan.strategy,
+            "sample": w.sample_sha, "speaker": opts.speaker if w.model.family == "parler" else None,
+            "speed": round(opts.speed, 3), "nfe": settings.nfe_step if w.model.family == "f5" else None,
+            "prosody": asdict(prosody),
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:32]
+
+    # -- rendering ----------------------------------------------------------
+    def _post(self, result_audio: np.ndarray, sr: int, w: _Work, opts: RenderOptions, native_speed: bool,
+              settings: Settings) -> np.ndarray:
+        x = audio_utils.resample(result_audio.astype(np.float32), sr, OUTPUT_SR)
+        x = audio_utils.trim_silence(x, OUTPUT_SR)
+        x = audio_utils.normalize(x, SEGMENT_TARGET_DB)
+        prosody = prosody_for(w.plan.emotion, settings)
+        speed_scale = 1.0 if native_speed else opts.speed
+        if w.plan.strategy == "dsp":
+            x = audio_utils.apply_prosody(x, OUTPUT_SR, prosody, speed_scale=speed_scale)
+        else:
+            if abs(speed_scale - 1.0) > 1e-3:
+                x = audio_utils.change_speed(x, OUTPUT_SR, speed_scale)
+            if abs(prosody.gain_db) > 1e-3:
+                x = x * (10 ** (prosody.gain_db / 20))
+        peak = float(np.max(np.abs(x))) if x.size else 0.0
+        if peak > 0.98:
+            x = x * (0.98 / peak)
+        return x.astype(np.float32)
+
+    def render(self, segments: list[Segment], opts: RenderOptions,
+               progress: Callable[[int, int, list[SegmentPlan]], None] | None = None,
+               cancelled: Callable[[], bool] = lambda: False) -> tuple[np.ndarray, list[SegmentPlan]]:
+        settings = load_settings()
+        works = [self._plan_one(s, opts, settings) for s in segments]
+        errors = [w.plan for w in works if w.plan.error]
+        if errors:
+            raise EngineError(f"Segment {errors[0].index + 1}: {errors[0].error}")
+        speech = [w for w in works if w.plan.kind == "speech"]
+        for w in speech:
+            w.key = self._cache_key(w, opts, settings)
+        audio: dict[int, np.ndarray] = {}
+        done = 0
+        total = len(speech)
+        plans = [w.plan for w in works]
+
+        # Cached segments first, then one model at a time so each model loads once.
+        for w in speech:
+            path = CACHE_DIR / f"{w.key}.wav"
+            if path.exists():
+                audio[w.plan.index], _ = audio_utils.read_wav(path)
+                w.plan.cached = True
+                w.plan.duration = round(len(audio[w.plan.index]) / OUTPUT_SR, 2)
+                done += 1
+        if progress:
+            progress(done, total, plans)
+        order: list[str] = []
+        for w in speech:
+            if w.plan.index not in audio and w.model.id not in order:
+                order.append(w.model.id)
+        for model_id in order:
+            group = [w for w in speech if w.model.id == model_id and w.plan.index not in audio]
+            with self.manager.use(group[0].model.info()) as engine:
+                native_speed = engine.caps.native_speed
+                for w in group:
+                    if cancelled():
+                        raise RenderCancelled()
+                    req = SynthRequest(
+                        text=w.plan.text, lang=w.plan.lang, emotion=w.plan.emotion, voice=w.voice,
+                        speaker=opts.speaker, speed=opts.speed if native_speed else 1.0,
+                        quality_steps=settings.nfe_step,
+                    )
+                    result = engine.synthesize(req)
+                    x = self._post(result.audio, result.sample_rate, w, opts, native_speed, settings)
+                    audio_utils.write(x, OUTPUT_SR, CACHE_DIR / f"{w.key}.wav")
+                    audio[w.plan.index] = x
+                    w.plan.duration = round(len(x) / OUTPUT_SR, 2)
+                    done += 1
+                    if progress:
+                        progress(done, total, plans)
+
+        parts = []
+        for w in works:
+            parts.append((audio.get(w.plan.index, np.zeros(0, np.float32)), w.plan.pause_after))
+        return audio_utils.concat(parts, OUTPUT_SR), plans

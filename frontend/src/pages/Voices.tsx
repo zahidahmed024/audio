@@ -1,0 +1,191 @@
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, LANG_NAMES, LANGS, type Lang, type Meta, type ModelsState, type Voice } from "../api";
+import Recorder from "../components/Recorder";
+import { EMOTION_LABELS, EMOTION_ORDER, emotionColor } from "../emotions";
+
+interface Props {
+  meta: Meta;
+  voices: Voice[];
+  models: ModelsState;
+  refresh: () => Promise<void>;
+}
+
+export default function Voices({ meta, voices, models, refresh }: Props) {
+  const [selectedId, setSelectedId] = useState<string | null>(voices[0]?.id ?? null);
+  const [name, setName] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recording, setRecording] = useState<{ lang: Lang; emotion: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const player = useRef<HTMLAudioElement | null>(null);
+
+  const voice = voices.find((v) => v.id === selectedId) ?? voices[0] ?? null;
+  useEffect(() => setConfirmDelete(false), [voice?.id]);
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      const v = await api.createVoice(name, consent);
+      await refresh();
+      setSelectedId(v.id);
+      setName("");
+      setConsent(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    }
+  }
+
+  async function removeVoice() {
+    if (!voice) return;
+    await api.deleteVoice(voice.id);
+    setSelectedId(null);
+    await refresh();
+  }
+
+  function play(sampleId: string) {
+    if (!voice) return;
+    player.current?.pause();
+    player.current = new Audio(api.sampleUrl(voice.id, sampleId));
+    player.current.play();
+  }
+
+  // Which languages actually use recorded samples, given the engines chosen on the Models page.
+  const engineNote = LANGS.map((lang) => {
+    const id = models.defaults[lang];
+    const m = models.installed.find((x) => x.id === id && x.status === "ready");
+    return { lang, model: m, clones: !!m?.caps?.cloning };
+  });
+
+  return (
+    <div className="voices">
+      <aside className="voice-list" aria-label="Voices">
+        <header className="page-head">
+          <h1>Voices</h1>
+          <p>Record short samples. The engine copies your voice, and the mood of each sample.</p>
+        </header>
+        <ul>
+          {voices.map((v) => (
+            <li key={v.id}>
+              <button className={voice?.id === v.id ? "voice-item active" : "voice-item"} onClick={() => setSelectedId(v.id)}>
+                <span className="voice-item-name">
+                  {v.name}
+                  {v.description && <span className="voice-item-desc">{v.description}</span>}
+                </span>
+                <span className="muted">{v.samples.length} {v.samples.length === 1 ? "sample" : "samples"}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <form className="new-voice" onSubmit={create}>
+          <h2>New voice</h2>
+          <label className="field">
+            <span>Name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="My voice" maxLength={60} required />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>This is my voice, or I have the speaker's permission to clone it.</span>
+          </label>
+          <button className="btn primary" disabled={!name.trim() || !consent}>Create voice</button>
+          {error && <p className="error">{error}</p>}
+        </form>
+      </aside>
+
+      <section className="voice-detail" aria-label="Samples">
+        {!voice ? (
+          <div className="empty">
+            <h2>No voices yet</h2>
+            <p>Create a voice on the left, then record a neutral sample in each language you write in.</p>
+          </div>
+        ) : (
+          <>
+            <header className="voice-head">
+              <div>
+                <h2>{voice.name}</h2>
+                {voice.description && <p className="muted">{voice.description}</p>}
+                {voice.source && <p className="voice-source">{voice.source}</p>}
+              </div>
+              {confirmDelete ? (
+                <span className="confirm">
+                  Delete this voice and all its samples?
+                  <button className="btn danger" onClick={removeVoice}>Delete voice</button>
+                  <button className="btn ghost" onClick={() => setConfirmDelete(false)}>Keep</button>
+                </span>
+              ) : (
+                <button className="btn ghost" onClick={() => setConfirmDelete(true)}>Delete voice</button>
+              )}
+            </header>
+
+            <ul className="engine-notes">
+              {engineNote.map(({ lang, model, clones }) => (
+                <li key={lang}>
+                  <strong>{LANG_NAMES[lang]}:</strong>{" "}
+                  {!model ? "no engine installed yet." : clones
+                    ? `${model.name} clones this voice. Record ${LANG_NAMES[lang]} samples: it reads only ${model.languages.map((l) => LANG_NAMES[l]).join(" and ")}.`
+                    : `${model.name} has its own voice, so samples are not used.`}
+                </li>
+              ))}
+            </ul>
+            {notice && <p className="notice" role="status">{notice}</p>}
+
+            <table className="sample-grid">
+              <thead>
+                <tr>
+                  <th scope="col">Mood</th>
+                  {LANGS.map((l) => <th key={l} scope="col">{LANG_NAMES[l]}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {EMOTION_ORDER.map((emotion) => (
+                  <tr key={emotion} className={emotion === "neutral" ? "row-key" : undefined}>
+                    <th scope="row">
+                      <span className="mood-dot" style={{ background: emotionColor(emotion) }} aria-hidden="true" />
+                      {EMOTION_LABELS[emotion]}
+                      {emotion === "neutral" && <span className="muted"> start here</span>}
+                    </th>
+                    {LANGS.map((lang) => {
+                      const s = voice.samples.find((x) => x.emotion === emotion && x.lang === lang);
+                      return (
+                        <td key={lang}>
+                          {s ? (
+                            <div className="cell filled">
+                              <button className="link" onClick={() => play(s.id)} aria-label={`Play ${EMOTION_LABELS[emotion]} ${LANG_NAMES[lang]} sample`}>
+                                Play {s.duration.toFixed(1)} s
+                              </button>
+                              {s.warnings.length > 0 && <span className="cell-warn" title={s.warnings.join("\n")}>check</span>}
+                              <button className="link subtle" onClick={() => setRecording({ lang, emotion })}>Redo</button>
+                              <button className="link subtle" onClick={async () => { await api.deleteSample(voice.id, s.id); await refresh(); }}>Remove</button>
+                            </div>
+                          ) : (
+                            <button className="cell empty-cell" onClick={() => setRecording({ lang, emotion })}>Record</button>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
+
+      {recording && voice && (
+        <Recorder
+          voiceId={voice.id}
+          lang={recording.lang}
+          emotion={recording.emotion}
+          script={meta.scripts[recording.lang]?.[recording.emotion] ?? ""}
+          onClose={() => setRecording(null)}
+          onSaved={async (sample) => {
+            setRecording(null);
+            setNotice(sample.warnings.length ? `Saved. ${sample.warnings.join(" ")}` : `Saved ${EMOTION_LABELS[sample.emotion]} sample in ${LANG_NAMES[sample.lang]}.`);
+            await refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
