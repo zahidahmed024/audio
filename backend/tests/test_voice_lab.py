@@ -174,6 +174,7 @@ def test_trim_clean_reset_and_move(tmp_path):
 
 def test_export_import_round_trip(tmp_path):
     store, v, s = _voice_with_sample(tmp_path)
+    store.update_voice(v.id, source="  Recorded at home  ", license="My own voice")
     data = store.export_zip(v.id)
     p = tmp_path / "v.voice.zip"
     p.write_bytes(data)
@@ -182,6 +183,10 @@ def test_export_import_round_trip(tmp_path):
     copy = store.import_zip(p, consent=True)
     assert copy.id != v.id and copy.name == "Test (imported)"
     assert [(x.emotion, x.lang, x.transcript) for x in copy.samples] == [("neutral", "bn", "এক দুই তিন")]
+    assert (copy.source, copy.license) == ("Recorded at home", "My own voice")
+    # An empty string clears a detail; None keeps it.
+    cleared = store.update_voice(copy.id, license="")
+    assert cleared.license is None and cleared.source == "Recorded at home"
 
 
 def _zip(tmp_path, entries: dict[str, bytes], name="z.zip"):

@@ -143,11 +143,11 @@ Only clone voices you own, or voices whose speaker has given you permission.
 
 ## Ready-made voices
 
-The Voices page includes twelve voices built from short clips of openly licensed speech datasets. Each voice page shows its source.
+The Voices page includes twenty voices built from short clips of openly licensed speech datasets. Each voice page shows its licence and source. For your own voices, add them with **Edit details**, so you know later where a voice came from and whether you may share audio made with it.
 
 | Voice | Language of its sample | Source and license |
 |---|---|---|
-| Nusrat, Mithila, Farzana (female); Imran, Sabbir (male) | Bangla (Bangladesh), with neutral, happy, sad, angry, fear and surprise samples | SUBESCO, the SUST Bangla Emotional Speech Corpus, CC BY 4.0. Credit the corpus (Sultana et al., 2021, [doi:10.5281/zenodo.4526477](https://doi.org/10.5281/zenodo.4526477)) if you share audio. |
+| Nusrat, Mithila, Farzana (female); Imran, Sabbir, Rafiq, Habib, Kamal, Jamil, Shakil, Fahim, Rakib, Nayeem (male) | Bangla (Bangladesh), with neutral, happy, sad, angry, fear and surprise samples | SUBESCO, the SUST Bangla Emotional Speech Corpus, CC BY 4.0. Credit the corpus (Sultana et al., 2021, [doi:10.5281/zenodo.4526477](https://doi.org/10.5281/zenodo.4526477)) if you share audio. |
 | Arif, Tanvir, Rashed | Bangla (Bangladesh) | OpenSLR 37, CC BY-SA 4.0. Credit the dataset if you share audio. |
 | Sourav | Bangla (Kolkata) | OpenSLR 37, CC BY-SA 4.0 |
 | Anirban | Bangla | IndicTTS Bengali (IIT Madras), CC BY 4.0 |

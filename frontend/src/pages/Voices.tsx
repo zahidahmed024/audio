@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, LANG_NAMES, LANGS, type Lang, type Meta, type ModelsState, type Voice } from "../api";
 import Recorder from "../components/Recorder";
 import SampleEditor from "../components/SampleEditor";
+import VoiceOrigin, { type Origin } from "../components/VoiceOrigin";
 import SoundPanel from "../components/SoundPanel";
 import { EMOTION_LABELS, EMOTION_ORDER, emotionColor } from "../emotions";
 
@@ -21,7 +22,8 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [details, setDetails] = useState<{ name: string; description: string } | null>(null);
+  const [details, setDetails] = useState<({ name: string; description: string } & Origin) | null>(null);
+  const [origin, setOrigin] = useState<Origin>({ source: "", license: "My own voice" });
   const player = useRef<HTMLAudioElement | null>(null);
 
   const voice = voices.find((v) => v.id === selectedId) ?? voices[0] ?? null;
@@ -31,11 +33,12 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
     e.preventDefault();
     setError(null);
     try {
-      const v = await api.createVoice(name, consent);
+      const v = await api.createVoice(name, consent, origin);
       await refresh();
       setSelectedId(v.id);
       setName("");
       setConsent(false);
+      setOrigin({ source: "", license: "My own voice" });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
     }
@@ -96,6 +99,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
             <span>Name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="My voice" maxLength={60} required />
           </label>
+          <VoiceOrigin idPrefix="new" value={origin} onChange={setOrigin} />
           <label className="check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
             <span>This is my voice, or I have the speaker's permission to clone it.</span>
@@ -128,6 +132,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                     <input value={details.description} maxLength={120} placeholder="For example: Male, Bangla, calm"
                       onChange={(e) => setDetails({ ...details, description: e.target.value })} />
                   </label>
+                  <VoiceOrigin idPrefix="edit" value={details} onChange={(o) => setDetails({ ...details, ...o })} />
                   <span className="voice-tools">
                     <button className="btn primary small">Save</button>
                     <button type="button" className="btn ghost small" onClick={() => setDetails(null)}>Cancel</button>
@@ -137,11 +142,15 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                 <div>
                   <h2>{voice.name}</h2>
                   {voice.description && <p className="muted">{voice.description}</p>}
+                  {voice.license && <p className="voice-source">Licence: {voice.license}</p>}
                   {voice.source && <p className="voice-source">{voice.source}</p>}
+                  {!voice.license && !voice.source && (
+                    <p className="voice-source">No source or licence recorded. Add them with Edit details.</p>
+                  )}
                 </div>
               )}
               <span className="voice-tools">
-                {!details && <button className="btn ghost" onClick={() => setDetails({ name: voice.name, description: voice.description ?? "" })}>Edit details</button>}
+                {!details && <button className="btn ghost" onClick={() => setDetails({ name: voice.name, description: voice.description ?? "", source: voice.source ?? "", license: voice.license ?? "" })}>Edit details</button>}
                 <a className="btn ghost" href={api.exportVoiceUrl(voice.id)} download>Export</a>
               </span>
               {confirmDelete ? (

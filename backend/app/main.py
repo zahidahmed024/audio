@@ -269,6 +269,8 @@ def job_audio(job_id: str, download: bool = False):
 class VoiceCreate(BaseModel):
     name: str
     consent: bool
+    source: str | None = Field(None, max_length=400)
+    license: str | None = Field(None, max_length=80)
 
 
 @app.get("/api/voices")
@@ -279,7 +281,7 @@ def list_voices():
 @app.post("/api/voices")
 def create_voice(req: VoiceCreate):
     try:
-        return voices.create(req.name, req.consent).model_dump()
+        return voices.create(req.name, req.consent, source=req.source, license=req.license).model_dump()
     except VoiceError as exc:
         bad_request(exc)
 
@@ -287,12 +289,14 @@ def create_voice(req: VoiceCreate):
 class VoiceUpdate(BaseModel):
     name: str | None = Field(None, max_length=60)
     description: str | None = Field(None, max_length=120)
+    source: str | None = Field(None, max_length=400)
+    license: str | None = Field(None, max_length=80)
 
 
 @app.patch("/api/voices/{voice_id}")
 def update_voice(voice_id: str, req: VoiceUpdate):
     try:
-        return voices.update_voice(voice_id, req.name, req.description).model_dump()
+        return voices.update_voice(voice_id, req.name, req.description, req.source, req.license).model_dump()
     except VoiceError as exc:
         bad_request(exc, 404)
 
@@ -591,6 +595,8 @@ def lab_try(source_id: str, req: TryRequest):
 class NewVoice(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     consent: bool
+    source: str | None = Field(None, max_length=300)
+    license: str | None = Field(None, max_length=80)
 
 
 class SaveClipRequest(SelectionRequest):
@@ -610,8 +616,10 @@ def lab_save(source_id: str, req: SaveClipRequest):
         bad_request(ValueError("Choose a voice, or name a new one."))
     created = None
     if req.new_voice is not None:
+        made = f"made in the voice creator from {lab.get(source_id).name}"
+        source = f"{req.new_voice.source.strip()} ({made})" if (req.new_voice.source or "").strip() else made.capitalize()
         created = _lab_call(voices.create, req.new_voice.name, req.new_voice.consent,
-                            None, f"Made in the voice creator from {lab.get(source_id).name}")
+                            None, source, req.new_voice.license)
     voice_id = created.id if created else req.voice_id
     try:
         sample = voices.add_sample_audio(voice_id, audio, req.emotion, req.lang, req.transcript)

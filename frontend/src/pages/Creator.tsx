@@ -3,6 +3,7 @@ import {
   api, ApiError, LANG_NAMES, LANGS, waitForJob, type AnalyzeOptions, type LabClip, type LabSource, type Lang,
   type Meta, type ModelsState, type TranscribeResult, type Track, type Voice,
 } from "../api";
+import VoiceOrigin, { type Origin } from "../components/VoiceOrigin";
 import Waveform, { fmtTime, scoreColor, type Range } from "../components/Waveform";
 import { useRangePlayer } from "../components/useRangePlayer";
 import { EMOTION_LABELS, EMOTION_ORDER } from "../emotions";
@@ -564,7 +565,7 @@ interface SaveTarget {
   emotion: string;
   clean: boolean;
   voice_id: string | null;
-  new_voice: { name: string; consent: boolean } | null;
+  new_voice: ({ name: string; consent: boolean } & Origin) | null;
 }
 
 function SaveForm({ voices, lang, transcript, source, defaultClean, busy, onCancel, onSave }: {
@@ -574,6 +575,7 @@ function SaveForm({ voices, lang, transcript, source, defaultClean, busy, onCanc
   const [voiceId, setVoiceId] = useState<string>(voices[voices.length - 1]?.id ?? "new");
   const [name, setName] = useState("");
   const [consent, setConsent] = useState(false);
+  const [origin, setOrigin] = useState<Origin>({ source: "", license: "" });
   const [emotion, setEmotion] = useState("neutral");
   const [clean, setClean] = useState(defaultClean);
   const isNew = voiceId === "new";
@@ -584,7 +586,7 @@ function SaveForm({ voices, lang, transcript, source, defaultClean, busy, onCanc
   return (
     <form className="save-form" onSubmit={(e) => {
       e.preventDefault();
-      if (ok) onSave({ emotion, clean, voice_id: isNew ? null : voiceId, new_voice: isNew ? { name, consent } : null });
+      if (ok) onSave({ emotion, clean, voice_id: isNew ? null : voiceId, new_voice: isNew ? { name, consent, ...origin } : null });
     }}>
       <label className="field">
         <span>Voice</span>
@@ -599,6 +601,7 @@ function SaveForm({ voices, lang, transcript, source, defaultClean, busy, onCanc
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Voice name" required />
         </label>
       )}
+      {isNew && <VoiceOrigin idPrefix={`save-${source.id}`} value={origin} onChange={setOrigin} />}
       <label className="field">
         <span>Mood</span>
         <select value={emotion} onChange={(e) => setEmotion(e.target.value)}>

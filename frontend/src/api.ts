@@ -126,6 +126,7 @@ export interface Voice {
   created: string;
   description: string | null;
   source: string | null;
+  license?: string | null;
   sound: VoiceSound;
   samples: Sample[];
 }
@@ -318,7 +319,8 @@ export const api = {
   jobAudioUrl: (id: string, download = false) => `/api/jobs/${id}/audio${download ? "?download=true" : ""}`,
 
   voices: () => request<Voice[]>("GET", "/voices"),
-  createVoice: (name: string, consent: boolean) => request<Voice>("POST", "/voices", { name, consent }),
+  createVoice: (name: string, consent: boolean, origin?: { source?: string; license?: string }) =>
+    request<Voice>("POST", "/voices", { name, consent, ...origin }),
   deleteVoice: (id: string) => request<{ ok: boolean }>("DELETE", `/voices/${id}`),
   addSample: (voiceId: string, file: Blob, filename: string, emotion: string, lang: Lang, transcript: string) => {
     const form = new FormData();
@@ -356,7 +358,7 @@ export const api = {
   unload: () => request<{ ok: boolean }>("POST", "/models/unload"),
 
   // Voice editing
-  updateVoice: (id: string, patch: { name?: string; description?: string }) =>
+  updateVoice: (id: string, patch: { name?: string; description?: string; source?: string; license?: string }) =>
     request<Voice>("PATCH", `/voices/${id}`, patch),
   updateSample: (voiceId: string, sampleId: string,
     patch: { transcript?: string; emotion?: string; lang?: Lang; replace?: boolean }) =>
@@ -401,7 +403,7 @@ export const api = {
   labTry: (id: string, sel: Selection & { transcript: string; lang: Lang; clean: boolean }) =>
     request<Job>("POST", `/lab/sources/${id}/try`, sel),
   labSave: (id: string, req: Selection & { transcript: string; lang: Lang; emotion: string; clean: boolean;
-    voice_id?: string | null; new_voice?: { name: string; consent: boolean } | null }) =>
+    voice_id?: string | null; new_voice?: { name: string; consent: boolean; source?: string; license?: string } | null }) =>
     request<{ voice_id: string; voice_name: string; sample: Sample }>("POST", `/lab/sources/${id}/save`, req),
   transcribeTake: (file: Blob, filename: string, lang: "auto" | Lang) => {
     const form = new FormData();
