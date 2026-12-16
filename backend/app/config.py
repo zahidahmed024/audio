@@ -7,6 +7,8 @@ import os
 import threading
 from pathlib import Path
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
@@ -45,6 +47,10 @@ class Settings(BaseModel):
     nfe_step: int = 16                   # F5 diffusion steps: 16 = fast, 32 = best quality (2x slower)
     prosody_fallback: bool = True        # DSP emotion effect when the engine cannot express it
     prosody: dict[str, ProsodyOverride] = Field(default_factory=dict)
+    # Clean and smooth step (audio_utils.SMOOTH_CHAIN): off, Indic-Mio only, or every engine.
+    voice_cleanup: Literal["off", "mio", "all"] = "mio"
+    # Volume of the finished audio, applied after the cache, so changing it renders nothing again.
+    output_gain_db: float = Field(default=-4.0, ge=-12.0, le=0.0)
 
 
 _lock = threading.Lock()

@@ -57,6 +57,8 @@ A cloning model can only read its own languages, so record samples in the langua
 - **Fix how a word is said:** in the same panel, write it the way it sounds under **Say it as**, for example "AI" as "এ আই", then **Save fix**. Every story uses the fix, and the sentence list shows "Spoken as". All fixes are listed under **Pronunciation** on the Settings page.
 - **Numbers:** digits in Bangla and Hindi sentences are read as words, so ১৯৭১ becomes উনিশশো একাত্তর and ৳৫০০ becomes পাঁচশো টাকা. The sentence list shows this as "Spoken as". To read a number another way, write it as words.
 - **Voice sound:** each voice has a **Sound** panel on the Voices page, with pitch, bass, middle, treble and loudness, plus presets such as Deeper and Warm narrator. **Preview** plays the voice with the new sound before you save.
+- **Clean and smooth voices:** on the Settings page. It removes low rumble and the noise between words, and softens harsh highs and "s" sounds. It is on for Indic-Mio by default. You can turn it on for every engine, or off. Changing it renders the affected sentences again.
+- **Volume:** on the Settings page. The default is 4 dB softer than full level. Changing it renders nothing again.
 - **Recent renders:** the Studio's right panel lists every finished render, including those Claude made, with a player, Download and **Use this text**.
 
 ## Use with Claude

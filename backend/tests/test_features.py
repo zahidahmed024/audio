@@ -49,6 +49,33 @@ def test_voice_sound_bass_boost_and_flat_is_noop():
     assert VoiceSound().is_flat() and not VoiceSound(mid=2).is_flat()
 
 
+def test_smooth_voice_quiets_pauses_and_keeps_speech():
+    rng = np.random.default_rng(1)
+    voiced = _harmonic(180, 1.0)
+    voiced = voiced * 10 ** ((-20 - audio_utils.rms_db(voiced)) / 20)
+    floor = rng.normal(0, 10 ** (-50 / 20), SR).astype(np.float32)   # hiss at -50 dB, like the codec's pauses
+    x = np.concatenate([voiced + floor, floor * 1.0, voiced + floor[::-1], floor[::-1].copy()]).astype(np.float32)
+    y = audio_utils.smooth_voice(x, SR)
+    assert abs(len(y) - len(x)) < SR // 100
+    pause = slice(int(1.3 * SR), int(1.9 * SR))
+    assert audio_utils.rms_db(y[pause]) < audio_utils.rms_db(x[pause]) - 8
+    speech = slice(int(0.2 * SR), int(0.8 * SR))
+    assert audio_utils.rms_db(y[speech]) == pytest.approx(audio_utils.rms_db(x[speech]), abs=3)
+
+
+def test_smooth_setting_picks_engines():
+    from types import SimpleNamespace
+
+    from app.config import Settings
+    from app.render import Renderer
+
+    mio, f5 = (SimpleNamespace(model=SimpleNamespace(family=f)) for f in ("mio", "f5"))
+    assert Renderer._smooths(mio, Settings()) and not Renderer._smooths(f5, Settings())
+    assert Renderer._smooths(f5, Settings(voice_cleanup="all"))
+    assert not Renderer._smooths(mio, Settings(voice_cleanup="off"))
+    assert Settings().output_gain_db == -4.0
+
+
 def test_listen_compare_ignores_punctuation():
     assert normalize("একদিন এক রাজা ছিল। সে খুব একা ছিল।") == "একদিন এক রাজা ছিল সে খুব একা ছিল"
     same = compare("Once upon a time, there was a king.", "once upon a time there was a king")

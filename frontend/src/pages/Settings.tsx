@@ -71,6 +71,26 @@ export default function SettingsPage({ meta, models, voices, refreshModels }: Pr
           </select>
         </label>
         <label className="field">
+          <span>Clean and smooth voices</span>
+          <select value={settings.voice_cleanup}
+            onChange={(e) => update("voice_cleanup", e.target.value as "off" | "mio" | "all")}>
+            <option value="mio">Indic-Mio only</option>
+            <option value="all">Every engine</option>
+            <option value="off">Off</option>
+          </select>
+          <small className="muted">Removes background noise between words and softens harsh highs and "s" sounds.</small>
+        </label>
+        <label className="field">
+          <span>Volume</span>
+          <select value={settings.output_gain_db} onChange={(e) => update("output_gain_db", Number(e.target.value))}>
+            <option value={0}>Loud (0 dB)</option>
+            <option value={-2}>Slightly softer (−2 dB)</option>
+            <option value={-4}>Softer (−4 dB)</option>
+            <option value={-6}>Quiet (−6 dB)</option>
+            <option value={-8}>Quieter (−8 dB)</option>
+          </select>
+        </label>
+        <label className="field">
           <span>Mood when no tag is set</span>
           <select value={settings.default_emotion} onChange={(e) => update("default_emotion", e.target.value)}>
             {EMOTION_ORDER.map((e) => <option key={e} value={e}>{EMOTION_LABELS[e]}</option>)}

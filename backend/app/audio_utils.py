@@ -95,6 +95,26 @@ def normalize(x: np.ndarray, target_db: float = -20.0, peak: float = 0.95) -> np
     return y.astype(np.float32)
 
 
+# Clean and smooth a synthesized voice: remove low rumble and the noise between words, soften
+# "s" sounds and harsh highs. Chosen by ear on Indic-Mio output. On a sentence normalized to
+# -20 dB it makes pauses about 15 dB quieter and 5-11 kHz about 9 dB softer. The gate threshold
+# (0.02, about -34 dB) assumes that level.
+SMOOTH_CHAIN = (
+    "highpass=f=75:p=2,"
+    "afftdn=nr=18:nf=-55:tn=1,"
+    "agate=threshold=0.02:ratio=2:range=0.2:attack=5:release=150:knee=4,"
+    "deesser=i=0.4:m=0.5:f=0.5,"
+    "equalizer=f=3500:t=q:w=1.2:g=-2,"
+    "treble=g=-4:f=6500"
+)
+SMOOTH_REV = 1  # bump when SMOOTH_CHAIN changes, so cached sentences are made again
+
+
+def smooth_voice(x: np.ndarray, sr: int) -> np.ndarray:
+    """Apply SMOOTH_CHAIN to a sentence normalized to about -20 dB."""
+    return ffmpeg_filter(x, sr, SMOOTH_CHAIN)
+
+
 def fade(x: np.ndarray, sr: int, ms: int = 8) -> np.ndarray:
     n = min(len(x) // 2, int(sr * ms / 1000))
     if n <= 0:

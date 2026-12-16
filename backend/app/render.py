@@ -190,11 +190,17 @@ class Renderer:
             "speed": round(opts.speed, 3), "nfe": settings.nfe_step if w.model.family == "f5" else None,
             "prosody": asdict(prosody),
         }
+        if self._smooths(w, settings):
+            payload["smooth"] = audio_utils.SMOOTH_REV  # added only when used: other keys stay valid
         if w.model.family == "mio":
             from .engines.mio import ENGINE_REV
 
             payload["engine_rev"] = ENGINE_REV  # only for Mio, so other cached sentences stay valid
         return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:32]
+
+    @staticmethod
+    def _smooths(w: _Work, settings: Settings) -> bool:
+        return settings.voice_cleanup == "all" or (settings.voice_cleanup == "mio" and w.model.family == "mio")
 
     # -- rendering ----------------------------------------------------------
     def _post(self, result_audio: np.ndarray, sr: int, w: _Work, opts: RenderOptions, native_speed: bool,
@@ -202,6 +208,8 @@ class Renderer:
         x = audio_utils.resample(result_audio.astype(np.float32), sr, OUTPUT_SR)
         x = audio_utils.trim_silence(x, OUTPUT_SR)
         x = audio_utils.normalize(x, SEGMENT_TARGET_DB)
+        if self._smooths(w, settings):
+            x = audio_utils.smooth_voice(x, OUTPUT_SR)  # before the mood effect, which adds breath noise
         prosody = prosody_for(w.plan.emotion, settings, opts.prosody)
         speed_scale = 1.0 if native_speed else opts.speed
         if w.plan.strategy == "dsp":
@@ -284,4 +292,7 @@ class Renderer:
             w.plan.end = round(pos / OUTPUT_SR, 3)
             if w.plan.pause_after > 0:
                 pos += len(audio_utils.silence(OUTPUT_SR, w.plan.pause_after))
-        return audio_utils.concat(parts, OUTPUT_SR), plans
+        out = audio_utils.concat(parts, OUTPUT_SR)
+        if settings.output_gain_db:
+            out = (out * 10 ** (settings.output_gain_db / 20)).astype(np.float32)
+        return out, plans

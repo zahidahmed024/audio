@@ -198,6 +198,8 @@ export interface Settings {
   nfe_step: number;
   prosody_fallback: boolean;
   prosody: Record<string, ProsodyOverride>;
+  voice_cleanup: "off" | "mio" | "all";
+  output_gain_db: number;
 }
 
 export class ApiError extends Error {
