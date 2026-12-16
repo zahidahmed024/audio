@@ -26,7 +26,7 @@ MAX_JOBS = 100
 @dataclass
 class Job:
     id: str
-    kind: Literal["render", "preview", "listen"]
+    kind: Literal["render", "preview", "listen", "analyze", "transcribe"]
     title: str
     segments: list[Segment]
     options: RenderOptions

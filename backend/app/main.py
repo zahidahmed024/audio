@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import audio_utils
 from .config import FRONTEND_DIST, OUTPUTS_DIR, ProsodyOverride, Settings, load_settings, resolve_device, save_settings
 from .emotions import ALIASES, EMOTIONS, PROSODY
 from .engines import EngineManager, create_engine
-from .engines.base import EngineError
+from .engines.base import EngineError, VoiceRef
 from .jobs import JobQueue
 from .langdetect import LANGUAGE_NAMES, LANGUAGES
 from .lexicon import LEX_LANGS, Lexicon, LexiconError
@@ -25,7 +28,9 @@ from .render import Renderer, RenderOptions
 from .renders import RenderNotFound, RenderStore
 from .script_parser import Segment, parse
 from .studio_draft import DraftConflict, DraftStore, DraftUpdate
-from .voices import SCRIPTS, VoiceError, VoiceSound, VoiceStore
+from .voice_lab import (MAX_UPLOAD_BYTES, TEST_SENTENCES, VAD_SR, AnalyzeOptions, LabError, LabStore, analyze_task,
+                        describe, transcribe_task)
+from .voices import SCRIPTS, SlotTaken, VoiceError, VoiceSound, VoiceStore
 
 app = FastAPI(title="Voice Studio", version="0.2.0")
 registry = Registry()
@@ -33,6 +38,7 @@ voices = VoiceStore()
 lexicon = Lexicon()
 renders = RenderStore()
 drafts = DraftStore()
+lab = LabStore()
 manager = EngineManager(lambda: resolve_device(load_settings().device))
 renderer = Renderer(registry, manager, voices, lexicon)
 jobs = JobQueue(renderer, renders)
@@ -278,10 +284,15 @@ def create_voice(req: VoiceCreate):
         bad_request(exc)
 
 
+class VoiceUpdate(BaseModel):
+    name: str | None = Field(None, max_length=60)
+    description: str | None = Field(None, max_length=120)
+
+
 @app.patch("/api/voices/{voice_id}")
-def rename_voice(voice_id: str, req: VoiceCreate):
+def update_voice(voice_id: str, req: VoiceUpdate):
     try:
-        return voices.rename(voice_id, req.name).model_dump()
+        return voices.update_voice(voice_id, req.name, req.description).model_dump()
     except VoiceError as exc:
         bad_request(exc, 404)
 
@@ -335,6 +346,286 @@ def sample_audio(voice_id: str, sample_id: str):
         return FileResponse(voices.sample_path(voice_id, sample_id), media_type="audio/wav")
     except VoiceError as exc:
         bad_request(exc, 404)
+
+
+class SampleUpdate(BaseModel):
+    transcript: str | None = Field(None, max_length=2000)
+    emotion: str | None = None
+    lang: str | None = None
+    replace: bool = False
+
+
+class TrimRequest(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+
+
+def _sample_call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs).model_dump()
+    except SlotTaken as exc:
+        bad_request(exc, 409)
+    except (VoiceError, audio_utils.AudioError) as exc:
+        bad_request(exc)
+
+
+@app.patch("/api/voices/{voice_id}/samples/{sample_id}")
+def update_sample(voice_id: str, sample_id: str, req: SampleUpdate):
+    return _sample_call(voices.update_sample, voice_id, sample_id, req.transcript, req.emotion, req.lang, req.replace)
+
+
+@app.post("/api/voices/{voice_id}/samples/{sample_id}/trim")
+def trim_sample(voice_id: str, sample_id: str, req: TrimRequest):
+    return _sample_call(voices.trim_sample, voice_id, sample_id, req.start, req.end)
+
+
+@app.post("/api/voices/{voice_id}/samples/{sample_id}/clean")
+def clean_sample(voice_id: str, sample_id: str):
+    return _sample_call(voices.clean_sample, voice_id, sample_id)
+
+
+@app.post("/api/voices/{voice_id}/samples/{sample_id}/reset")
+def reset_sample(voice_id: str, sample_id: str):
+    return _sample_call(voices.reset_sample, voice_id, sample_id)
+
+
+@app.post("/api/voices/{voice_id}/samples/{sample_id}/transcribe")
+def transcribe_sample(voice_id: str, sample_id: str):
+    try:
+        path = voices.sample_path(voice_id, sample_id)
+        sample = next(x for x in voices.get(voice_id).samples if x.id == sample_id)
+        task = transcribe_task(audio_utils.decode(path, VAD_SR), sample.lang, registry, manager)
+    except (VoiceError, EngineError) as exc:
+        bad_request(exc)
+    return jobs.submit_task("transcribe", f"Transcribe sample {sample_id}", task).to_dict()
+
+
+@app.get("/api/voices/{voice_id}/export")
+def export_voice(voice_id: str):
+    try:
+        data = voices.export_zip(voice_id)
+        name = voices.get(voice_id).name
+    except VoiceError as exc:
+        bad_request(exc, 404)
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_") or "voice"
+    disposition = f"attachment; filename=\"{ascii_name}.voice.zip\"; filename*=UTF-8''{quote(name)}.voice.zip"
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": disposition})
+
+
+@app.post("/api/voices/import")
+def import_voice(file: UploadFile = File(...), consent: bool = Form(...)):
+    tmp = _receive_upload(file, 80 * 1024 * 1024)
+    try:
+        return voices.import_zip(tmp, consent).model_dump()
+    except (VoiceError, audio_utils.AudioError) as exc:
+        bad_request(exc)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+# -- voice creator ----------------------------------------------------------
+def _receive_upload(file: UploadFile, limit: int) -> Path:
+    """Stream an upload to a temporary file, refusing files over limit bytes."""
+    suffix = Path(file.filename or "audio").suffix[:10] or ".bin"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        size = 0
+        while chunk := file.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > limit:
+                tmp.close()
+                Path(tmp.name).unlink(missing_ok=True)
+                bad_request(ValueError(f"The file is larger than {limit // (1024 * 1024)} MB."), 413)
+            tmp.write(chunk)
+    return Path(tmp.name)
+
+
+def _lab_call(fn, *args, status: int = 400):
+    try:
+        return fn(*args)
+    except (LabError, VoiceError, EngineError, audio_utils.AudioError) as exc:
+        bad_request(exc, status)
+
+
+def _start_analysis(source_id: str, options: AnalyzeOptions) -> dict:
+    source = lab.get(source_id)
+    source.options = options
+    lab.save(source)
+    task = _lab_call(analyze_task, source_id, lab, registry, manager)
+    job = jobs.submit_task("analyze", f"Analyze {source.name}", task)
+    source = lab.get(source_id)
+    source.job_id, source.status, source.progress, source.error = job.id, "analyzing", 0.0, None
+    lab.save(source)
+    return describe(source)
+
+
+@app.get("/api/lab/sources")
+def lab_sources():
+    return [describe(s) for s in lab.list()]
+
+
+@app.post("/api/lab/sources")
+def lab_upload(file: UploadFile = File(...), lang: str = Form("auto"), remove_music: bool = Form(False),
+               group_speakers: bool = Form(False)):
+    try:
+        options = AnalyzeOptions(lang=lang, remove_music=remove_music, group_speakers=group_speakers)
+    except ValueError as exc:
+        bad_request(exc)
+    tmp = _receive_upload(file, MAX_UPLOAD_BYTES)
+    try:
+        source = _lab_call(lab.create, tmp, file.filename or "Recording")
+    finally:
+        tmp.unlink(missing_ok=True)
+    try:
+        return _start_analysis(source.id, options)
+    except HTTPException:
+        lab.delete(source.id)
+        raise
+
+
+@app.get("/api/lab/sources/{source_id}")
+def lab_source(source_id: str):
+    return describe(_lab_call(lab.get, source_id, status=404))
+
+
+@app.delete("/api/lab/sources/{source_id}")
+def lab_delete(source_id: str):
+    _lab_call(lab.delete, source_id, status=404)
+    return {"ok": True}
+
+
+@app.post("/api/lab/sources/{source_id}/analyze")
+def lab_reanalyze(source_id: str, options: AnalyzeOptions):
+    _lab_call(lab.get, source_id, status=404)
+    return _start_analysis(source_id, options)
+
+
+@app.get("/api/lab/sources/{source_id}/audio")
+def lab_audio(source_id: str, track: str = "original"):
+    return FileResponse(_lab_call(lab.track_path, source_id, track, status=404), media_type="audio/wav")
+
+
+@app.get("/api/lab/sources/{source_id}/peaks")
+def lab_peaks(source_id: str, start: float = 0.0, end: float = 1e9, bins: int = 1000, track: str = "original"):
+    return {"peaks": _lab_call(lab.peaks, source_id, track, start, end, bins)}
+
+
+class ClipUpdate(BaseModel):
+    transcript: str | None = Field(None, max_length=2000)
+    lang: Literal["bn", "hi", "en"] | None = None
+
+
+@app.patch("/api/lab/sources/{source_id}/clips/{clip_id}")
+def lab_update_clip(source_id: str, clip_id: str, req: ClipUpdate):
+    return _lab_call(lab.update_clip, source_id, clip_id, req.transcript, req.lang).model_dump()
+
+
+class SelectionRequest(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    track: Literal["original", "voice"] = "original"
+    clip_id: str | None = None
+
+
+class LabTranscribeRequest(SelectionRequest):
+    lang: Literal["auto", "bn", "hi", "en"] = "auto"
+
+
+@app.post("/api/lab/sources/{source_id}/transcribe")
+def lab_transcribe(source_id: str, req: LabTranscribeRequest):
+    audio16 = _lab_call(lab.region, source_id, req.track, req.start, req.end, VAD_SR)
+    lang = req.lang if req.lang != "auto" else (lab.get(source_id).lang or "auto")
+
+    def store(text: str, lang: str, conf: float) -> None:
+        if req.clip_id:
+            try:
+                lab.update_clip(source_id, req.clip_id, text, lang)
+            except LabError:
+                pass
+
+    task = _lab_call(transcribe_task, audio16, lang, registry, manager, store)
+    return jobs.submit_task("transcribe", "Write transcript", task).to_dict()
+
+
+@app.post("/api/lab/transcribe")
+def lab_transcribe_file(file: UploadFile = File(...), lang: str = Form("auto")):
+    """Write the transcript of a short recording (the recorder's take)."""
+    if lang not in ("auto", "bn", "hi", "en"):
+        bad_request(ValueError("Unknown language."))
+    tmp = _receive_upload(file, 50 * 1024 * 1024)
+    try:
+        audio16 = audio_utils.trim_silence(_lab_call(audio_utils.decode, tmp, VAD_SR), VAD_SR)
+    finally:
+        tmp.unlink(missing_ok=True)
+    task = _lab_call(transcribe_task, audio16, lang, registry, manager)
+    return jobs.submit_task("transcribe", "Write transcript", task).to_dict()
+
+
+class TryRequest(SelectionRequest):
+    transcript: str = Field("", max_length=2000)
+    lang: Literal["bn", "hi", "en"] = "bn"
+    clean: bool = False
+    engines: dict[str, str] = Field(default_factory=dict)
+
+
+@app.post("/api/lab/sources/{source_id}/try")
+def lab_try(source_id: str, req: TryRequest):
+    """Hear the clip's voice say a test sentence, before saving the clip."""
+    audio = _lab_call(lab.clip_audio, source_id, req.start, req.end, req.track, req.clean)
+    path, sha = lab.write_try_clip(source_id, audio, req.transcript)
+    opts = RenderOptions(engines=req.engines, reference=VoiceRef(path=path, transcript=req.transcript,
+                                                                 lang=req.lang, emotion="neutral"),
+                         reference_sha=sha)
+    segments = [seg for seg in parse(f"[{req.lang}] {TEST_SENTENCES[req.lang]}") if seg.kind == "speech"]
+    plans = renderer.plan(segments, opts)
+    errors = [p for p in plans if p.error]
+    if errors:
+        bad_request(ValueError(errors[0].error))
+    model = registry.engine_for(req.lang, req.engines.get(req.lang))
+    if model and model.family == "f5" and not req.transcript.strip():
+        bad_request(ValueError(f"{model.name} needs the clip's transcript. Use Write transcript first."))
+    for seg in segments:
+        seg.pause_after = 0.0
+    return jobs.submit("preview", f"Try clip from {lab.get(source_id).name}", segments, opts, "wav").to_dict()
+
+
+class NewVoice(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    consent: bool
+
+
+class SaveClipRequest(SelectionRequest):
+    transcript: str = Field(max_length=2000)
+    lang: Literal["bn", "hi", "en"]
+    emotion: str
+    clean: bool = False
+    voice_id: str | None = None
+    new_voice: NewVoice | None = None
+
+
+@app.post("/api/lab/sources/{source_id}/save")
+def lab_save(source_id: str, req: SaveClipRequest):
+    """Save a clip as a voice sample, in an existing voice or a new one."""
+    audio = _lab_call(lab.clip_audio, source_id, req.start, req.end, req.track, req.clean)
+    if req.new_voice is None and not req.voice_id:
+        bad_request(ValueError("Choose a voice, or name a new one."))
+    created = None
+    if req.new_voice is not None:
+        created = _lab_call(voices.create, req.new_voice.name, req.new_voice.consent,
+                            None, f"Made in the voice creator from {lab.get(source_id).name}")
+    voice_id = created.id if created else req.voice_id
+    try:
+        sample = voices.add_sample_audio(voice_id, audio, req.emotion, req.lang, req.transcript)
+    except (VoiceError, audio_utils.AudioError) as exc:
+        if created:
+            voices.delete(created.id)
+        bad_request(exc)
+    name = voices.get(voice_id).name
+    if req.clip_id:
+        try:
+            lab.update_clip(source_id, req.clip_id, saved_to=f"{name}: {req.emotion}/{req.lang}")
+        except LabError:
+            pass
+    return {"voice_id": voice_id, "voice_name": name, "sample": sample.model_dump()}
 
 
 # -- pronunciation --------------------------------------------------------
@@ -391,8 +682,11 @@ class InstallRequest(BaseModel):
 def _model_view(m) -> dict:
     d = m.model_dump()
     try:
-        caps = create_engine(m.info()).caps
+        engine = create_engine(m.info())
+        caps = engine.caps
         d["caps"] = {"cloning": caps.cloning, "emotion_mode": caps.emotion_mode, "speakers": caps.speakers}
+        if hasattr(engine, "storytellers"):
+            d["caps"]["storytellers"] = engine.storytellers()
     except EngineError:
         d["caps"] = None
     return d

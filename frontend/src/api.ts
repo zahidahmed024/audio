@@ -2,6 +2,11 @@
 
 export type Lang = "bn" | "hi" | "en";
 
+export interface Storyteller {
+  name: string;
+  gender: "male" | "female" | null;
+}
+
 export interface SegmentPlan {
   index: number;
   kind: "speech" | "pause";
@@ -13,6 +18,7 @@ export interface SegmentPlan {
   model_name: string | null;
   strategy: "sample" | "tag" | "description" | "dsp" | "none";
   sample: string | null;
+  speaker?: string | null;
   warnings: string[];
   error: string | null;
   cached: boolean;
@@ -24,7 +30,7 @@ export interface SegmentPlan {
 
 export interface Job {
   id: string;
-  kind: "render" | "preview" | "listen";
+  kind: "render" | "preview" | "listen" | "analyze" | "transcribe";
   title: string;
   status: "queued" | "running" | "done" | "error" | "cancelled";
   done: number;
@@ -37,6 +43,7 @@ export interface Job {
   finished: number | null;
   segments: SegmentPlan[];
   source: "studio" | "claude" | null;
+  result?: unknown;
 }
 
 export interface VoiceSound {
@@ -106,8 +113,10 @@ export interface Sample {
   file: string;
   duration: number;
   rms_db: number;
+  sha256: string;
   warnings: string[];
   created: string;
+  edited?: boolean;
 }
 
 export interface Voice {
@@ -119,6 +128,57 @@ export interface Voice {
   source: string | null;
   sound: VoiceSound;
   samples: Sample[];
+}
+
+export type Track = "original" | "voice";
+
+export interface LabClip {
+  id: string;
+  start: number;
+  end: number;
+  score: number;
+  reasons: string[];
+  transcript: string;
+  lang: Lang | null;
+  confidence: number | null;
+  speaker: number | null;
+  saved_to: string[];
+}
+
+export interface LabSource {
+  id: string;
+  name: string;
+  created: string;
+  duration: number;
+  status: "new" | "analyzing" | "ready" | "error";
+  progress: number;
+  error: string | null;
+  options: AnalyzeOptions;
+  job_id: string | null;
+  has_voice_track: boolean;
+  lang: Lang | null;
+  speakers: { id: number; label: string; seconds: number }[];
+  clips: LabClip[];
+  notes: string[];
+}
+
+export interface AnalyzeOptions {
+  lang: "auto" | Lang;
+  remove_music: boolean;
+  group_speakers: boolean;
+}
+
+export interface Selection {
+  start: number;
+  end: number;
+  track: Track;
+  clip_id?: string | null;
+}
+
+export interface TranscribeResult {
+  text: string;
+  lang: Lang;
+  confidence: number;
 }
 
 export interface Meta {
@@ -141,7 +201,12 @@ export interface InstalledModel {
   total_mb: number;
   error: string | null;
   source: "catalog" | "custom";
-  caps: { cloning: boolean; emotion_mode: string; speakers: string[] } | null;
+  caps: {
+    cloning: boolean;
+    emotion_mode: string;
+    speakers: string[];
+    storytellers?: Partial<Record<Lang, Storyteller[]>>;
+  } | null;
 }
 
 export interface CatalogEntry {
@@ -289,6 +354,61 @@ export const api = {
     request<InstalledModel>("POST", "/models/install", { repo, languages, confirm }),
   removeModel: (id: string) => request<{ ok: boolean }>("DELETE", `/models/${id}`),
   unload: () => request<{ ok: boolean }>("POST", "/models/unload"),
+
+  // Voice editing
+  updateVoice: (id: string, patch: { name?: string; description?: string }) =>
+    request<Voice>("PATCH", `/voices/${id}`, patch),
+  updateSample: (voiceId: string, sampleId: string,
+    patch: { transcript?: string; emotion?: string; lang?: Lang; replace?: boolean }) =>
+    request<Sample>("PATCH", `/voices/${voiceId}/samples/${sampleId}`, patch),
+  trimSample: (voiceId: string, sampleId: string, start: number, end: number) =>
+    request<Sample>("POST", `/voices/${voiceId}/samples/${sampleId}/trim`, { start, end }),
+  cleanSample: (voiceId: string, sampleId: string) =>
+    request<Sample>("POST", `/voices/${voiceId}/samples/${sampleId}/clean`),
+  resetSample: (voiceId: string, sampleId: string) =>
+    request<Sample>("POST", `/voices/${voiceId}/samples/${sampleId}/reset`),
+  transcribeSample: (voiceId: string, sampleId: string) =>
+    request<Job>("POST", `/voices/${voiceId}/samples/${sampleId}/transcribe`),
+  exportVoiceUrl: (id: string) => `/api/voices/${id}/export`,
+  importVoice: (file: File, consent: boolean) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    form.append("consent", String(consent));
+    return request<Voice>("POST", "/voices/import", form);
+  },
+
+  // Voice creator
+  labSources: () => request<LabSource[]>("GET", "/lab/sources"),
+  labSource: (id: string) => request<LabSource>("GET", `/lab/sources/${id}`),
+  labUpload: (file: Blob, filename: string, options: AnalyzeOptions) => {
+    const form = new FormData();
+    form.append("file", file, filename);
+    form.append("lang", options.lang);
+    form.append("remove_music", String(options.remove_music));
+    form.append("group_speakers", String(options.group_speakers));
+    return request<LabSource>("POST", "/lab/sources", form);
+  },
+  labAnalyze: (id: string, options: AnalyzeOptions) => request<LabSource>("POST", `/lab/sources/${id}/analyze`, options),
+  labDelete: (id: string) => request<{ ok: boolean }>("DELETE", `/lab/sources/${id}`),
+  labAudioUrl: (id: string, track: Track) => `/api/lab/sources/${id}/audio?track=${track}`,
+  labPeaks: (id: string, track: Track, start: number, end: number, bins: number) =>
+    request<{ peaks: [number, number][] }>(
+      "GET", `/lab/sources/${id}/peaks?track=${track}&start=${start}&end=${end}&bins=${bins}`),
+  labUpdateClip: (id: string, clipId: string, patch: { transcript?: string; lang?: Lang }) =>
+    request<LabClip>("PATCH", `/lab/sources/${id}/clips/${clipId}`, patch),
+  labTranscribe: (id: string, sel: Selection, lang: "auto" | Lang) =>
+    request<Job>("POST", `/lab/sources/${id}/transcribe`, { ...sel, lang }),
+  labTry: (id: string, sel: Selection & { transcript: string; lang: Lang; clean: boolean }) =>
+    request<Job>("POST", `/lab/sources/${id}/try`, sel),
+  labSave: (id: string, req: Selection & { transcript: string; lang: Lang; emotion: string; clean: boolean;
+    voice_id?: string | null; new_voice?: { name: string; consent: boolean } | null }) =>
+    request<{ voice_id: string; voice_name: string; sample: Sample }>("POST", `/lab/sources/${id}/save`, req),
+  transcribeTake: (file: Blob, filename: string, lang: "auto" | Lang) => {
+    const form = new FormData();
+    form.append("file", file, filename);
+    form.append("lang", lang);
+    return request<Job>("POST", "/lab/transcribe", form);
+  },
   hfStatus: () => request<{ logged_in: boolean; user: string | null; error?: string }>("GET", "/hf/status"),
   hfLogin: (token: string) => request<{ logged_in: boolean; user: string | null }>("POST", "/hf/login", { token }),
 };

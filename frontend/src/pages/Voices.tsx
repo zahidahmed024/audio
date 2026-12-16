@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, LANG_NAMES, LANGS, type Lang, type Meta, type ModelsState, type Voice } from "../api";
 import Recorder from "../components/Recorder";
+import SampleEditor from "../components/SampleEditor";
 import SoundPanel from "../components/SoundPanel";
 import { EMOTION_LABELS, EMOTION_ORDER, emotionColor } from "../emotions";
 
@@ -19,10 +20,12 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
   const [recording, setRecording] = useState<{ lang: Lang; emotion: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [details, setDetails] = useState<{ name: string; description: string } | null>(null);
   const player = useRef<HTMLAudioElement | null>(null);
 
   const voice = voices.find((v) => v.id === selectedId) ?? voices[0] ?? null;
-  useEffect(() => setConfirmDelete(false), [voice?.id]);
+  useEffect(() => { setConfirmDelete(false); setDetails(null); setEditing(null); }, [voice?.id]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -42,6 +45,14 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
     if (!voice) return;
     await api.deleteVoice(voice.id);
     setSelectedId(null);
+    await refresh();
+  }
+
+  async function saveDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!voice || !details) return;
+    await api.updateVoice(voice.id, details);
+    setDetails(null);
     await refresh();
   }
 
@@ -91,7 +102,9 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
           </label>
           <button className="btn primary" disabled={!name.trim() || !consent}>Create voice</button>
           {error && <p className="error">{error}</p>}
+          <p className="muted small-text">Have a recording already? <a href="#create">Make a voice from it</a>.</p>
         </form>
+        <ImportVoice onImported={async (v) => { await refresh(); setSelectedId(v.id); }} />
       </aside>
 
       <section className="voice-detail" aria-label="Samples">
@@ -103,11 +116,34 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
         ) : (
           <>
             <header className="voice-head">
-              <div>
-                <h2>{voice.name}</h2>
-                {voice.description && <p className="muted">{voice.description}</p>}
-                {voice.source && <p className="voice-source">{voice.source}</p>}
-              </div>
+              {details ? (
+                <form className="details-form" onSubmit={saveDetails}>
+                  <label className="field">
+                    <span>Name</span>
+                    <input value={details.name} maxLength={60} required
+                      onChange={(e) => setDetails({ ...details, name: e.target.value })} />
+                  </label>
+                  <label className="field">
+                    <span>Description</span>
+                    <input value={details.description} maxLength={120} placeholder="For example: Male, Bangla, calm"
+                      onChange={(e) => setDetails({ ...details, description: e.target.value })} />
+                  </label>
+                  <span className="voice-tools">
+                    <button className="btn primary small">Save</button>
+                    <button type="button" className="btn ghost small" onClick={() => setDetails(null)}>Cancel</button>
+                  </span>
+                </form>
+              ) : (
+                <div>
+                  <h2>{voice.name}</h2>
+                  {voice.description && <p className="muted">{voice.description}</p>}
+                  {voice.source && <p className="voice-source">{voice.source}</p>}
+                </div>
+              )}
+              <span className="voice-tools">
+                {!details && <button className="btn ghost" onClick={() => setDetails({ name: voice.name, description: voice.description ?? "" })}>Edit details</button>}
+                <a className="btn ghost" href={api.exportVoiceUrl(voice.id)} download>Export</a>
+              </span>
               {confirmDelete ? (
                 <span className="confirm">
                   Delete this voice and all its samples?
@@ -156,6 +192,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                                 Play {s.duration.toFixed(1)} s
                               </button>
                               {s.warnings.length > 0 && <span className="cell-warn" title={s.warnings.join("\n")}>check</span>}
+                              <button className="link subtle" onClick={() => setEditing(s.id)}>Edit</button>
                               <button className="link subtle" onClick={() => setRecording({ lang, emotion })}>Redo</button>
                               <button className="link subtle" onClick={async () => { await api.deleteSample(voice.id, s.id); await refresh(); }}>Remove</button>
                             </div>
@@ -175,6 +212,10 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
         )}
       </section>
 
+      {editing && voice && (
+        <SampleEditor voice={voice} sampleId={editing} onClose={() => setEditing(null)} onChanged={refresh} />
+      )}
+
       {recording && voice && (
         <Recorder
           voiceId={voice.id}
@@ -190,5 +231,45 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
         />
       )}
     </div>
+  );
+}
+
+function ImportVoice({ onImported }: { onImported: (v: Voice) => Promise<void> }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const v = await api.importVoice(file, consent);
+      setFile(null);
+      setConsent(false);
+      await onImported(v);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="import-voice" onSubmit={submit}>
+      <h2>Import a voice</h2>
+      <label className="field">
+        <span>Voice file (.voice.zip, made with Export)</span>
+        <input type="file" accept=".zip,application/zip" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+        <span>I have the speaker's permission to use this voice.</span>
+      </label>
+      <button className="btn" disabled={!file || !consent || busy}>{busy ? "Importing…" : "Import voice"}</button>
+      {error && <p className="error">{error}</p>}
+    </form>
   );
 }

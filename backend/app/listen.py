@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import re
 import unicodedata
+import zlib
 from typing import Callable
 
 import numpy as np
@@ -25,6 +26,7 @@ ASR_SR = 16000
 MAX_CHUNK_S = 28.0
 FLAG_BELOW = 0.75
 BEAMS = 5
+HINDI_MARGIN = 4.0
 WHISPER_LANG = {"bn": "bengali", "hi": "hindi", "en": "english"}
 
 
@@ -72,6 +74,90 @@ class Listener:
                                          max_new_tokens=220, num_beams=BEAMS)
             texts.append(self._processor.batch_decode(ids, skip_special_tokens=True)[0].strip())
         return " ".join(t for t in texts if t)
+
+    # -- voice creator ----------------------------------------------------------
+    def _features(self, audio: np.ndarray):
+        feats = self._processor(audio[: int(MAX_CHUNK_S * ASR_SR)], sampling_rate=ASR_SR,
+                                return_tensors="pt").input_features
+        return feats.to(self._device, dtype=self._dtype)
+
+    def language_scores(self, audio: np.ndarray) -> dict[str, float]:
+        """Log-probabilities of Bangla, Hindi and English for a clip (Whisper's language token)."""
+        import torch
+
+        feats = self._features(audio)
+        tok = self._processor.tokenizer
+        start = torch.tensor([[self._net.generation_config.decoder_start_token_id]], device=self._device)
+        with torch.inference_mode():
+            logits = self._net(input_features=feats, decoder_input_ids=start).logits[0, -1].float()
+        logp = torch.log_softmax(logits, -1)
+        return {lang: float(logp[tok.convert_tokens_to_ids(f"<|{lang}|>")]) for lang in WHISPER_LANG}
+
+    def transcribe_scored(self, audio: np.ndarray, lang: str) -> tuple[str, float]:
+        """Text of a clip of up to 28 s, and Whisper's confidence: the mean log-probability of its
+        words (about -0.2 for clear speech; below -0.6 the words are guesses).
+
+        Greedy decoding is used first (about 2.5 s per clip here). Beam search is kept for text
+        that repeats itself, with a length cap: unbounded beam search once ran for half an hour."""
+        import torch
+
+        if self._net is None:
+            raise EngineError("Listening model is not loaded.")
+        feats = self._features(audio)
+        max_new = int(min(220, 20 + 25 * len(audio) / ASR_SR))
+        language = WHISPER_LANG.get(lang, "english")
+        with torch.inference_mode():
+            seq = self._net.generate(feats, language=language, task="transcribe", max_new_tokens=max_new, num_beams=1)
+            text = self._processor.batch_decode(seq, skip_special_tokens=True)[0].strip()
+            if _repetitive(text):
+                seq = self._net.generate(feats, language=language, task="transcribe", max_new_tokens=max_new,
+                                         num_beams=BEAMS)
+                text = self._processor.batch_decode(seq, skip_special_tokens=True)[0].strip()
+        return text, self._confidence(feats, seq[0].tolist(), language)
+
+    def _confidence(self, feats, generated: list[int], language: str) -> float:
+        """Mean log-probability of the text tokens, scored with the full decoder prompt
+        (start, language, task, no timestamps), which generate() leaves out of its result."""
+        import torch
+
+        tok = self._processor.tokenizer
+        special = set(tok.all_special_ids)
+        prompt = [self._net.generation_config.decoder_start_token_id] + [
+            i for _, i in self._processor.get_decoder_prompt_ids(language=language, task="transcribe")]
+        generated = [t for t in generated if t not in prompt[:1]]
+        while generated and generated[0] in prompt:
+            generated = generated[1:]
+        full = prompt + generated
+        if len(full) < 2:
+            return -9.0
+        ids = torch.tensor([full[:-1]], device=self._device)
+        with torch.inference_mode():
+            logits = self._net(input_features=feats, decoder_input_ids=ids).logits[0].float()
+        logp = torch.log_softmax(logits, -1)
+        targets = full[1:]
+        picked = [float(logp[k, t]) for k, t in enumerate(targets) if k >= len(prompt) - 1 and t not in special]
+        return sum(picked) / len(picked) if picked else -9.0
+
+    def guess_language(self, audio: np.ndarray | list[np.ndarray]) -> str:
+        """Bangla, Hindi or English for one clip, or for several clips of the same recording.
+
+        Whisper's language token barely tells Bangla from Hindi: on this app's 36 Bangla samples
+        it preferred Hindi 22 times, but only by up to 3.2 (log-probability), while real Hindi
+        scored 11.5 in favour of Hindi. So Hindi needs a clear lead (HINDI_MARGIN); otherwise
+        an Indian-language clip is taken as Bangla. Several clips vote by their median."""
+        clips = audio if isinstance(audio, list) else [audio]
+        scores = [self.language_scores(c) for c in clips]
+        english = float(np.median([sc["en"] - max(sc["bn"], sc["hi"]) for sc in scores]))
+        if english > 0:
+            return "en"
+        bangla_lead = float(np.median([sc["bn"] - sc["hi"] for sc in scores]))
+        return "hi" if bangla_lead < -HINDI_MARGIN else "bn"
+
+
+def _repetitive(text: str) -> bool:
+    """True for looping output such as "বো বো বো ...": text that compresses too well."""
+    data = text.encode()
+    return len(data) > 40 and len(data) / len(zlib.compress(data)) > 2.4
 
 
 # -- comparison ----------------------------------------------------------------

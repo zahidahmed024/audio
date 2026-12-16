@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, LANG_NAMES, type Lang, type Sample } from "../api";
+import { api, ApiError, LANG_NAMES, waitForJob, type Lang, type Sample, type TranscribeResult } from "../api";
 import { EMOTION_LABELS } from "../emotions";
 
 const TIPS: Record<string, string> = {
@@ -33,6 +33,9 @@ export default function Recorder({ voiceId, lang, emotion, script, onSaved, onCl
   const [level, setLevel] = useState(0);
   const [take, setTake] = useState<{ blob: Blob; url: string; name: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const transcriptNow = useRef(transcript);
+  transcriptNow.current = transcript;
   const recorder = useRef<MediaRecorder | null>(null);
   const stream = useRef<MediaStream | null>(null);
   const raf = useRef<number>(0);
@@ -70,8 +73,11 @@ export default function Recorder({ voiceId, lang, emotion, script, onSaved, onCl
         const type = rec.mimeType || "audio/webm";
         const blob = new Blob(chunks, { type });
         const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
-        setTake({ blob, url: URL.createObjectURL(blob), name: `recording.${ext}` });
+        const next = { blob, url: URL.createObjectURL(blob), name: `recording.${ext}` };
+        setTake(next);
         setState("recorded");
+        // The suggested text may still be in the box; only write a transcript when it is empty.
+        if (!transcriptNow.current.trim()) void writeTranscript(next);
       };
       recorder.current = rec;
 
@@ -110,9 +116,30 @@ export default function Recorder({ voiceId, lang, emotion, script, onSaved, onCl
 
   function useFile(file: File | undefined) {
     if (!file) return;
-    setTake({ blob: file, url: URL.createObjectURL(file), name: file.name });
+    const next = { blob: file, url: URL.createObjectURL(file), name: file.name };
+    setTake(next);
     setState("recorded");
     setElapsed(0);
+    // An uploaded file says something other than the suggested text, so write it from the audio.
+    setTranscript("");
+    void writeTranscript(next);
+  }
+
+  async function writeTranscript(target: { blob: Blob; name: string } | null = take) {
+    if (!target) return;
+    setWriting(true);
+    setError(null);
+    try {
+      const job = await waitForJob((await api.transcribeTake(target.blob, target.name, lang)).id);
+      if (job.status !== "done") throw new Error(job.error ?? "Could not write the transcript.");
+      const text = (job.result as TranscribeResult).text.trim();
+      if (!text) throw new Error("No speech was heard in this take.");
+      setTranscript(text);
+    } catch (e) {
+      setError(`${e instanceof Error ? e.message : String(e)} Type what is said instead.`);
+    } finally {
+      setWriting(false);
+    }
   }
 
   async function save() {
@@ -140,9 +167,20 @@ export default function Recorder({ voiceId, lang, emotion, script, onSaved, onCl
         </header>
         <p className="tip">{TIPS[emotion]}</p>
 
-        <label className="script-label" htmlFor="rec-script">Read this aloud. Edit it if you say something different.</label>
+        <label className="script-label" htmlFor="rec-script">
+          Read this, or say anything. The box must hold exactly what the take says.
+        </label>
         <textarea id="rec-script" className="script" lang={lang} value={transcript} rows={3}
-          onChange={(e) => setTranscript(e.target.value)} disabled={state === "recording" || state === "saving"} />
+          placeholder={writing ? "Listening to the take…" : "What the take says"}
+          onChange={(e) => setTranscript(e.target.value)} disabled={state === "recording" || state === "saving" || writing} />
+        {take && state !== "recording" && (
+          <div className="editor-row">
+            <button className="link subtle" onClick={() => writeTranscript()} disabled={writing || state === "saving"}>
+              {writing ? "Writing…" : "Write it for me"}
+            </button>
+            <span className="muted small-text">Whisper listens to the take and writes the transcript. Check it before saving.</span>
+          </div>
+        )}
 
         <div className="rec-row">
           {state === "recording" ? (
@@ -165,15 +203,18 @@ export default function Recorder({ voiceId, lang, emotion, script, onSaved, onCl
         <div className="sheet-foot">
           <label className="file-pick">
             Upload a file instead
-            <input type="file" accept="audio/*" onChange={(e) => useFile(e.target.files?.[0])} />
+            <input type="file" accept="audio/*,video/*" onChange={(e) => { useFile(e.target.files?.[0]); e.target.value = ""; }} />
           </label>
           <span className="spacer" />
           <button className="btn ghost" onClick={onClose} disabled={state === "recording"}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={!take || state !== "recorded" || !transcript.trim()}>
+          <button className="btn primary" onClick={save} disabled={!take || state !== "recorded" || writing || !transcript.trim()}>
             {state === "saving" ? "Saving…" : "Save sample"}
           </button>
         </div>
         {error && <p className="error">{error}</p>}
+        {error?.includes("too long") && (
+          <p className="muted small-text">For a long recording, use the <a href="#create" onClick={onClose}>Voice creator</a>: it finds the best clips for you.</p>
+        )}
       </div>
     </div>
   );

@@ -150,7 +150,7 @@ CATALOG: list[CatalogEntry] = [
     CatalogEntry(
         id="indic-parler", repo="ai4bharat/indic-parler-tts", name="Indic Parler-TTS", family="parler",
         languages=["bn", "hi", "en"], license="apache-2.0", commercial=True, size_mb=3750, gated=True,
-        description="Preset storyteller voices. Emotion from a text description. No cloning. Needs parler-tts package.",
+        description="Preset storyteller voices. Emotion from a text description. No cloning.",
         config={"speakers": INDIC_PARLER_SPEAKERS},
     ),
     CatalogEntry(
@@ -179,6 +179,22 @@ CATALOG: list[CatalogEntry] = [
         allow_patterns=["model.safetensors", "*.json", "merges.txt", "README.md"],
     ),
     CatalogEntry(
+        id="demucs-htdemucs", repo="facebookresearch/demucs", name="Demucs (remove background music)",
+        family="separator", languages=["bn", "hi", "en"], license="mit", commercial=True, size_mb=81,
+        description="Separates a voice from background music in the voice creator. It does not speak.",
+        config={"url": "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+                "file": "955717e8-8726e21a.th",
+                "sha256": "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4"},
+    ),
+    CatalogEntry(
+        id="wespeaker-resnet34", repo="Wespeaker/wespeaker-voxceleb-resnet34-LM",
+        name="WeSpeaker (tell speakers apart)", family="speaker", languages=["bn", "hi", "en"],
+        license="cc-by-4.0", commercial=True, size_mb=27,
+        description="Groups voice creator clips by who is speaking. It does not speak.",
+        allow_patterns=["voxceleb_resnet34_LM.onnx", "config.yaml", "README.md"],
+        config={"onnx": "voxceleb_resnet34_LM.onnx"},
+    ),
+    CatalogEntry(
         id="maya2", repo="maya-research/maya2-native", name="Maya 2 Native", family="maya", languages=["bn", "hi", "en"],
         license="apache-2.0", commercial=True, size_mb=5000, heavy=True, supported=False,
         description="11 Indian languages plus English with cloning. About 2.5B parameters: may not fit in 8 GB. Adapter planned.",
@@ -195,6 +211,8 @@ CATALOG: list[CatalogEntry] = [
     ),
 ]
 CATALOG_BY_ID = {c.id: c for c in CATALOG}
+# Helper models: they listen or analyze audio, and never read text aloud.
+HELPER_FAMILIES = {"asr", "separator", "speaker"}
 CATALOG_BY_REPO = {c.repo.lower(): c for c in CATALOG}
 
 
@@ -232,6 +250,24 @@ class RepoInspection(BaseModel):
     config: dict = Field(default_factory=dict)
     needs_confirm: list[str] = Field(default_factory=list)
     catalog_id: str | None = None
+
+
+def _fetch_file(url: str, dest: Path, sha256: str) -> None:
+    """Download one file outside Hugging Face (a catalog entry's fixed URL) and check its hash."""
+    import hashlib
+    import urllib.request
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(dest.suffix + ".incomplete")
+    digest = hashlib.sha256()
+    with urllib.request.urlopen(url, timeout=60) as resp, part.open("wb") as f:
+        while chunk := resp.read(1 << 20):
+            digest.update(chunk)
+            f.write(chunk)
+    if digest.hexdigest() != sha256:
+        part.unlink(missing_ok=True)
+        raise ValueError(f"{dest.name} does not match its published checksum.")
+    part.replace(dest)
 
 
 def slug(repo: str) -> str:
@@ -311,14 +347,14 @@ class Registry:
 
     def ready_for(self, lang: str) -> list[InstalledModel]:
         """Ready speech models for a language. Speech-to-text models never read text aloud."""
-        return [m for m in self.list() if m.status == "ready" and lang in m.languages and m.family != "asr"]
+        return [m for m in self.list() if m.status == "ready" and lang in m.languages and m.family not in HELPER_FAMILIES]
 
     def engine_for(self, lang: str, override: str | None = None) -> InstalledModel | None:
         """Model used for a language: explicit override, then the setting, then any ready model."""
         for candidate in (override, load_settings().default_engine.get(lang)):
             if candidate:
                 m = self.get(candidate)
-                if m and m.status == "ready" and lang in m.languages and m.family != "asr":
+                if m and m.status == "ready" and lang in m.languages and m.family not in HELPER_FAMILIES:
                     return m
         ready = self.ready_for(lang)
         ready.sort(key=lambda m: (m.family != "f5", m.family != "parler"))
@@ -499,7 +535,10 @@ class Registry:
 
         threading.Thread(target=monitor, daemon=True).start()
         try:
-            snapshot_download(insp.repo, local_dir=str(target), allow_patterns=insp.allow_patterns)
+            if insp.config.get("url"):
+                _fetch_file(insp.config["url"], target / insp.config["file"], insp.config["sha256"])
+            else:
+                snapshot_download(insp.repo, local_dir=str(target), allow_patterns=insp.allow_patterns)
             config = self._finalize_config(insp, target)
             with self._lock:
                 m = self._models[model_id]
@@ -541,7 +580,7 @@ class Registry:
 
     def _assign_defaults(self, model_id: str) -> None:
         m = self.get(model_id)
-        if not m or m.family == "asr":
+        if not m or m.family in HELPER_FAMILIES:
             return
         settings = load_settings()
         entry = CATALOG_BY_ID.get(model_id)

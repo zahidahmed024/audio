@@ -110,6 +110,11 @@ SMOOTH_CHAIN = (
 SMOOTH_REV = 1  # bump when SMOOTH_CHAIN changes, so cached sentences are made again
 
 
+def clean_recording(x: np.ndarray, sr: int) -> np.ndarray:
+    """Gentle cleanup for a voice sample: remove rumble below the voice and steady background noise."""
+    return ffmpeg_filter(x, sr, "highpass=f=70,afftdn=nr=10:nf=-50:tn=1")
+
+
 def smooth_voice(x: np.ndarray, sr: int) -> np.ndarray:
     """Apply SMOOTH_CHAIN to a sentence normalized to about -20 dB."""
     return ffmpeg_filter(x, sr, SMOOTH_CHAIN)

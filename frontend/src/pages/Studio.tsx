@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, LANG_NAMES, waitForJob, type Job, type LexEntry, type Meta, type ModelsState, type SegmentPlan, type Voice } from "../api";
+import {
+  api, ApiError, LANG_NAMES, LANGS, waitForJob, type Job, type Lang, type LexEntry, type Meta, type ModelsState,
+  type SegmentPlan, type Storyteller, type Voice,
+} from "../api";
 import MoodRibbon from "../components/MoodRibbon";
 import RecentRenders from "../components/RecentRenders";
 import TagEditor, { buildAliasMap, type TagEditorHandle } from "../components/TagEditor";
@@ -36,6 +39,7 @@ function strategyLine(s: SegmentPlan): string {
     const [emo, lang] = s.sample.split("/");
     return `${s.model_name}, from your ${(EMOTION_LABELS[emo] ?? emo).toLowerCase()} sample in ${LANG_NAMES[lang as "bn"] ?? lang}`;
   }
+  if (s.strategy === "description" && s.speaker) return `${s.model_name}, read by ${s.speaker}`;
   return `${s.model_name}, ${STRATEGY_TEXT[s.strategy]}`;
 }
 
@@ -48,7 +52,8 @@ interface Props {
 export default function Studio({ meta, voices, models }: Props) {
   const draft = useStudioDraft(STARTER);
   const { text, setText, voiceId, setVoiceId, speed, setSpeed } = draft;
-  const [speaker, setSpeaker] = useStored("vs.speaker", "");
+  // One storyteller per language, stored as {"bn": "Arjun", ...} and sent as "bn:Arjun,hi:Rohit".
+  const [tellersRaw, setTellersRaw] = useStored("vs.storytellers", "{}");
   const [tab, setTab] = useState<"sentences" | "renders">("sentences");
   const [rendersKey, setRendersKey] = useState(0);
   const [lexicon, setLexicon] = useState<LexEntry[]>([]);
@@ -71,10 +76,21 @@ export default function Studio({ meta, voices, models }: Props) {
   useEffect(() => { api.lexicon().then(setLexicon).catch(() => {}); }, []);
 
   const voice = voices.find((v) => v.id === voiceId) ?? null;
-  const speakers = useMemo(
-    () => [...new Set(models.installed.flatMap((m) => (m.status === "ready" ? m.caps?.speakers ?? [] : [])))],
-    [models.installed],
-  );
+  const tellers = useMemo<Record<string, string>>(() => {
+    try { return JSON.parse(tellersRaw) ?? {}; } catch { return {}; }
+  }, [tellersRaw]);
+  const speaker = Object.entries(tellers).filter(([, n]) => n).map(([l, n]) => `${l}:${n}`).join(",");
+  const storytellers = useMemo(() => {
+    const byLang: Partial<Record<Lang, Storyteller[]>> = {};
+    for (const m of models.installed) {
+      if (m.status !== "ready") continue;
+      for (const [lang, list] of Object.entries(m.caps?.storytellers ?? {}) as [Lang, Storyteller[]][]) {
+        const seen = new Set((byLang[lang] ?? []).map((t) => t.name));
+        byLang[lang] = [...(byLang[lang] ?? []), ...list.filter((t) => !seen.has(t.name))];
+      }
+    }
+    return byLang;
+  }, [models.installed]);
   const request = { text, voice_id: voice?.id ?? null, speaker: speaker || null, speed };
 
   useEffect(() => {
@@ -89,7 +105,11 @@ export default function Studio({ meta, voices, models }: Props) {
 
   const speech = plan.filter((s) => s.kind === "speech");
   const blocking = speech.find((s) => s.error);
-  const usesDescription = speech.some((s) => s.strategy === "description");
+  const tellerLangs = LANGS.filter((l) => speech.some((s) => s.strategy === "description" && s.lang === l)
+    && (storytellers[l]?.length ?? 0) > 0);
+  // Lines on a cloning engine carry the voice's sample; lines read by a storyteller do not.
+  const voiceUnused = !!voice && speech.length > 0 && !speech.some((s) => s.sample);
+  const tellerEngines = [...new Set(speech.filter((s) => s.strategy === "description").map((s) => s.model_name))];
   const busy = job?.status === "queued" || job?.status === "running";
   const warnings = speech.reduce((n, s) => n + s.warnings.length, 0);
 
@@ -265,15 +285,20 @@ export default function Studio({ meta, voices, models }: Props) {
             {voices.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.samples.length} samples)</option>)}
           </select>
         </label>
-        {usesDescription && speakers.length > 0 && (
-          <label className="field">
-            <span>Storyteller</span>
-            <select value={speaker} onChange={(e) => setSpeaker(e.target.value)}>
-              <option value="">Default for language</option>
-              {speakers.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-        )}
+        {tellerLangs.map((lang) => {
+          const list = storytellers[lang] ?? [];
+          const current = list.some((t) => t.name === tellers[lang]) ? tellers[lang] : "";
+          return (
+            <label key={lang} className="field">
+              <span>{LANG_NAMES[lang]} storyteller</span>
+              <select value={current}
+                onChange={(e) => setTellersRaw(JSON.stringify({ ...tellers, [lang]: e.target.value }))}>
+                <option value="">Default: {tellerLabel(list[0])}</option>
+                {list.map((t) => <option key={t.name} value={t.name}>{tellerLabel(t)}</option>)}
+              </select>
+            </label>
+          );
+        })}
         <label className="field field-speed">
           <span>Speed {speed.toFixed(2)}×</span>
           <input type="range" min={0.7} max={1.3} step={0.05} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} />
@@ -301,12 +326,24 @@ export default function Studio({ meta, voices, models }: Props) {
             </div>
           )}
         </div>
+        {voiceUnused && (
+          <p className="transport-note">
+            {voice!.name} is not used: every line is read by {tellerEngines.join(" and ") || "an engine without cloning"}
+            {tellerEngines.length ? ", which has its own storytellers" : ""}. To hear {voice!.name}, choose Indic-Mio or
+            an F5 engine for the language on the <a href="#models">Models page</a>.
+          </p>
+        )}
         {(renderError || blocking) && (
           <p className="error transport-error">{renderError ?? `Sentence ${blocking!.index + 1}: ${blocking!.error}`}</p>
         )}
       </footer>
     </div>
   );
+}
+
+function tellerLabel(t: Storyteller | undefined): string {
+  if (!t) return "";
+  return t.gender ? `${t.name} (${t.gender})` : t.name;
 }
 
 function PlayIcon() {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 import json
 from dataclasses import asdict, dataclass, field
 from typing import Callable
@@ -39,6 +40,27 @@ class RenderOptions:
     prosody: dict[str, ProsodyOverride] = field(default_factory=dict)  # preview mood effects without saving
     force_effect: bool = False               # use the mood effect even when a mood sample exists
     use_lexicon: bool = True                 # False plays words as written, ignoring pronunciation fixes
+    reference: VoiceRef | None = None        # try an unsaved clip as the voice (voice creator)
+    reference_sha: str | None = None         # content hash of that clip, for the cache key
+
+
+def storyteller(speakers_by_lang: dict[str, list[str]], lang: str, wanted: str | None) -> str | None:
+    """The preset speaker who reads one sentence.
+
+    `wanted` holds one name ("Arjun"), or names bound to languages and separated by commas
+    ("bn:Arjun,hi:Rohit"). A bound name counts only for its language. The first name the
+    sentence's language has wins; otherwise the language's first speaker. A model without a
+    speaker list takes the first name that applies, as given.
+    """
+    names = speakers_by_lang.get(lang) or []
+    for item in (wanted or "").split(","):
+        tag, _, name = item.strip().rpartition(":")
+        name = name.strip()
+        if not name or (tag and tag.strip() != lang):
+            continue
+        if not names or name in names:
+            return name
+    return names[0] if names else None
 
 
 @dataclass
@@ -54,6 +76,7 @@ class SegmentPlan:
     model_name: str | None = None
     strategy: str = "none"        # sample | tag | description | dsp | none
     sample: str | None = None     # "angry/bn" of the voice sample used
+    speaker: str | None = None    # storyteller, for engines with preset speakers (Parler)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     cached: bool = False
@@ -114,7 +137,7 @@ class Renderer:
         voice, sha = None, None
         emotional = seg.emotion not in ("neutral",)
         if caps.cloning:
-            if not opts.voice_id:
+            if not opts.voice_id and opts.reference is None:
                 plan.error = (f"{model.name} speaks in your voice. Choose a voice in the Voice menu, "
                               "or create one on the Voices page.")
                 return _Work(plan, model, None, None)
@@ -122,8 +145,13 @@ class Renderer:
             # so a sample in any language is as good as one in the sentence's language.
             tags = caps.emotion_mode == "tags"
             try:
-                picked = self.voices.pick(opts.voice_id, seg.emotion, seg.lang,
-                                          list(LANGUAGE_NAMES) if tags else model.languages)
+                if opts.reference is not None:
+                    ref = opts.reference
+                    picked = (SimpleNamespace(sha256=opts.reference_sha, emotion=ref.emotion, lang=ref.lang), ref,
+                              ref.emotion == seg.emotion)
+                else:
+                    picked = self.voices.pick(opts.voice_id, seg.emotion, seg.lang,
+                                              list(LANGUAGE_NAMES) if tags else model.languages)
             except VoiceError as exc:
                 plan.error = str(exc)
                 return _Work(plan, model, None, None)
@@ -158,7 +186,7 @@ class Renderer:
                 plan.warnings.append(f"Uses your {LANGUAGE_NAMES[sample.lang]} sample for "
                                      f"{LANGUAGE_NAMES[seg.lang]} text.")
             sound = opts.sound
-            if sound is None:
+            if sound is None and opts.reference is None:
                 try:
                     sound = self.voices.get(opts.voice_id).sound
                 except VoiceError:
@@ -166,6 +194,7 @@ class Renderer:
             return _Work(plan, model, voice, sha, sound=None if sound is None or sound.is_flat() else sound)
         elif caps.emotion_mode == "description":
             plan.strategy = "description"
+            plan.speaker = storyteller(model.config.get("speakers") or {}, seg.lang, opts.speaker)
         else:
             plan.strategy = "dsp" if ((settings.prosody_fallback or opts.force_effect) and emotional) else "none"
             if emotional and seg.emotion != "narration":
@@ -186,7 +215,7 @@ class Renderer:
         payload = {
             "v": CACHE_VERSION, "model": w.model.id, "repo": w.model.repo, "ckpt": w.model.config.get("ckpt"),
             "text": w.plan.spoken, "sound": w.sound.model_dump() if w.sound else None, "lang": w.plan.lang, "emotion": w.plan.emotion, "strategy": w.plan.strategy,
-            "sample": w.sample_sha, "speaker": opts.speaker if w.model.family == "parler" else None,
+            "sample": w.sample_sha, "speaker": w.plan.speaker if w.model.family == "parler" else None,
             "speed": round(opts.speed, 3), "nfe": settings.nfe_step if w.model.family == "f5" else None,
             "prosody": asdict(prosody),
         }
@@ -270,7 +299,7 @@ class Renderer:
                         emotion = "neutral"
                     req = SynthRequest(
                         text=w.plan.spoken, lang=w.plan.lang, emotion=emotion, voice=w.voice,
-                        speaker=opts.speaker, speed=opts.speed if native_speed else 1.0,
+                        speaker=w.plan.speaker or opts.speaker, speed=opts.speed if native_speed else 1.0,
                         quality_steps=settings.nfe_step,
                     )
                     result = engine.synthesize(req)

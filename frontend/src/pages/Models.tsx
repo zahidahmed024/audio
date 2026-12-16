@@ -13,8 +13,26 @@ function langList(langs: Lang[]) {
   return langs.map((l) => LANG_NAMES[l]).join(", ");
 }
 
+/** Models that support other features and never speak. */
+const HELPERS: Record<string, string> = {
+  asr: "Speech-to-text. Writes transcripts for voice samples, and lets Claude check how words were said.",
+  separator: "Separates a voice from background music. The voice creator uses it for “Remove background music”.",
+  speaker: "Tells voices apart. The voice creator uses it for “Group by speaker”.",
+};
+const isHelper = (family: string | null) => !!family && family in HELPERS;
+
+function sizeText(mb: number) {
+  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+}
+
+function whatText(family: string | null, languages: Lang[]) {
+  if (family === "asr") return `Listens to ${langList(languages)}.`;
+  if (isHelper(family)) return "Helper, does not speak.";
+  return `Speaks ${langList(languages)}.`;
+}
+
 function capsText(m: InstalledModel): string {
-  if (m.family === "asr") return "Speech-to-text. Claude uses it to check how words were said. It does not speak.";
+  if (m.family && m.family in HELPERS) return HELPERS[m.family];
   if (!m.caps) return "";
   if (m.caps.cloning && m.caps.emotion_mode === "tags") return "Clones your voice from a sample; moods come from the model";
   if (m.caps.cloning) return "Clones your voice and its mood from samples";
@@ -58,7 +76,9 @@ export default function Models({ models, refresh }: Props) {
     await refresh();
   }
 
-  const ready = models.installed.filter((m) => m.status === "ready" && m.family !== "asr");
+  const ready = models.installed.filter((m) => m.status === "ready" && !isHelper(m.family));
+  const engines = models.installed.filter((m) => !isHelper(m.family));
+  const helpers = models.installed.filter((m) => isHelper(m.family));
   const available = models.catalog.filter((c) => !c.installed);
 
   return (
@@ -92,13 +112,15 @@ export default function Models({ models, refresh }: Props) {
 
       <section aria-labelledby="h-installed">
         <h2 id="h-installed">Installed</h2>
-        {!models.installed.length && <p className="muted">Nothing installed yet. Start with a model from the list below.</p>}
-        <ul className="model-rows">
-          {models.installed.map((m) => (
+        {!engines.length && <p className="muted">No speech engine yet. Start with a model from the list below.</p>}
+        {[engines, helpers].map((group, i) => group.length > 0 && (
+        <ul key={i} className="model-rows" aria-label={i ? "Helpers" : "Speech engines"}>
+          {i === 1 && <li className="model-group">Helpers: they do not speak, but power listening and the voice creator.</li>}
+          {group.map((m) => (
             <li key={m.id} className="model-row">
               <div className="model-main">
                 <h3>{m.name}</h3>
-                <p className="muted">{m.family === "asr" ? "Listens to" : "Speaks"} {langList(m.languages)}. From {m.repo}</p>
+                <p className="muted">{whatText(m.family, m.languages)} From {m.repo}</p>
                 <p>{capsText(m)}</p>
                 <p className="license">
                   License: {m.license}
@@ -126,6 +148,7 @@ export default function Models({ models, refresh }: Props) {
             </li>
           ))}
         </ul>
+        ))}
       </section>
 
       <section aria-labelledby="h-catalog">
@@ -146,7 +169,7 @@ function CatalogRow({ entry: c, onInstall }: { entry: CatalogEntry; onInstall: (
     <li className={`model-row${c.supported ? "" : " unsupported"}`}>
       <div className="model-main">
         <h3>{c.name}</h3>
-        <p className="muted">Speaks {langList(c.languages)}. {c.size_mb >= 1000 ? `${(c.size_mb / 1000).toFixed(1)} GB` : `${c.size_mb} MB`} from {c.repo}</p>
+        <p className="muted">{whatText(c.family, c.languages)} {sizeText(c.size_mb)} from {c.repo}</p>
         <p>{c.description}</p>
         <p className="license">
           License: {c.license}

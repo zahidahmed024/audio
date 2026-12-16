@@ -26,8 +26,32 @@ The first start installs PyTorch and the other Python packages, which takes a fe
    - Fast Bangla, Hindi and English without a login: **Indic-Mio**. It is about 12 times faster than SPRING F5 and reads moods from the model itself (happy, sad, angry, fear and surprise; whisper in English only). Your voice sample sets the voice's sound only: every voice gets the same rhythm and timing. It downloads 1.2 GB, plus a 0.5 GB audio decoder, and the first load fetches a 360 MB speech model once.
    - English: **F5-TTS v1**.
    - **MMS** models are tiny fallbacks with one fixed voice.
-2. **Voices page:** create a voice, then record a **Neutral** sample in each language you write in. Then add more moods, such as **Whisper** and **Angry**.
+2. **Voices page:** create a voice, then record a **Neutral** sample in each language you write in. Then add more moods, such as **Whisper** and **Angry**. You can read the suggested sentence or say anything: **Write it for me** fills in the transcript. To start from an existing recording, use the **Voice creator** page instead.
 3. **Studio page:** write the story, choose your voice, then select **Render story**.
+
+## Making a voice from any audio
+
+The **Voice creator** page turns a long recording into voice samples. Drop in an audio or video file (MP3, WAV, M4A, MP4, MOV and anything else ffmpeg reads, up to 300 MB and 30 minutes), or record a long take of up to 10 minutes. The app then:
+
+1. Removes background music, if you ask it to (**Demucs**).
+2. Finds the stretches of speech and cuts them into 3.5 to 12 second clips at natural pauses.
+3. Scores each clip from 0 to 100 and says why points were lost: too short or too long, background noise, music behind the voice, clipping, long pauses, a cut in the middle of speech, quiet audio, or unclear words.
+4. Writes a transcript of the 30 best clips with Whisper and detects the language.
+5. Groups the clips by speaker, if you ask it to (**WeSpeaker**), so an interview or a podcast gives one group per person.
+
+A 2-minute recording takes about 2 minutes with both options on.
+
+For each clip you can play it, fix its transcript, select **Try voice** to hear the current engine say a test sentence in that voice, and save it as a mood sample of a new or existing voice. To use a stretch the app did not pick, drag across the waveform: the selection becomes its own clip.
+
+**Why transcripts matter.** The F5 engines (SPRING F5, IndicF5, F5-TTS) learn the voice from the sample's audio together with its exact text, so a wrong transcript makes them mispronounce or skip words. Indic-Mio uses only the audio. Whisper writes the transcript for you, but it spells Bangla by sound, so read it before saving.
+
+**Picking clips.** Calm, clear speech makes the best neutral sample. Indic-Mio copies a voice less closely from loud or emotional clips than from calm ones; SPRING F5 copies both well. Background music is removed well, but a clip with music behind it still scores lower.
+
+**Editing voices.** On the Voices page, **Edit** on a sample lets you trim it, remove steady noise, rewrite the transcript, or move it to another mood or language. The first edit keeps the untouched file, so **Reset to original** always works. **Edit details** renames a voice. **Export** saves a voice as a `.voice.zip` file, and **Import a voice** adds one as a new voice.
+
+Only make voices from your own recordings, or from speakers who have given you permission. The app asks you to confirm this for every new or imported voice.
+
+The music remover and the speaker grouping are optional downloads on the Models page, listed under **Helpers**: Demucs htdemucs (81 MB, MIT) and WeSpeaker ResNet34 (27 MB, CC BY 4.0, by the WeSpeaker project).
 
 ## Tags
 
@@ -98,14 +122,14 @@ When Claude puts a story into the editor, the Studio shows "Claude updated the s
 
 ## Speed on this Mac
 
-On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
+On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Indic Parler-TTS takes about 3 seconds per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
 
 ## Adding models from Hugging Face
 
 Supported kinds:
 
 - **F5-TTS checkpoints** with a `vocab.txt` (voice cloning; the model size is read from the weights).
-- **Parler-TTS** models. These need one extra package: `cd backend && uv pip install git+https://github.com/huggingface/parler-tts.git`.
+- **Parler-TTS** models, such as Indic Parler-TTS. The model code is included (`backend/vendor/parler_tts`); do not install the `parler-tts` package, because it pins an old transformers version that breaks the other engines.
 - **VITS** models such as Meta MMS.
 - **MioTTS / Indic-Mio** models (a Qwen3 model that writes `<|s_0|>` speech tokens). The MioCodec decoder downloads with the model.
 
@@ -113,7 +137,7 @@ Models that need custom code from their repository are refused. Pickle checkpoin
 
 ## Licenses
 
-Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use.
+Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use. The voice creator's helpers allow commercial use too: Demucs (MIT) and WeSpeaker ResNet34 (CC BY 4.0: credit WeSpeaker, Wang et al., 2023, if you share work that relies on it).
 
 Only clone voices you own, or voices whose speaker has given you permission.
 
@@ -144,12 +168,16 @@ backend/app/
   render.py          routing, mood strategy, cache, joining
   voices.py          voice profiles, samples and sound settings
   lexicon.py         pronunciation fixes
-  listen.py          speech-to-text checks (Whisper)
+  listen.py          speech-to-text checks and transcripts (Whisper)
+  voice_lab.py       voice creator: uploads, clip finding and scoring, analysis jobs
+  lab_models.py      helper models: music remover (Demucs) and speaker grouping (WeSpeaker)
   renders.py         saved renders; studio_draft.py: the shared Studio text
   models_registry.py catalog, Hugging Face search, detection, download
 backend/mcp_server.py MCP server that lets Claude use the app
 backend/vendor/miocodec/ MioCodec decoder source (MIT), copied because its package needs CUDA builds of torch
-frontend/src/        React UI: Studio, Voices, Models, Settings
+backend/vendor/demucs/   htdemucs inference code (MIT), copied to avoid its training dependencies
+backend/vendor/parler_tts/ Parler-TTS inference code (Apache-2.0), adapted to transformers 5
+frontend/src/        React UI: Studio, Voices, Voice creator, Models, Settings
 data/                models, voices, cache, outputs (not in git)
 ```
 
@@ -159,7 +187,7 @@ The tests use a throwaway data folder, so they never touch your voices or settin
 
 ```bash
 cd backend
-uv run --extra engines --group dev pytest           # parser, voices, pronunciation, sound, MCP tools
+uv run --extra engines --group dev pytest           # parser, voices, pronunciation, sound, MCP tools, voice creator
 uv run --extra engines python scripts/smoke.py      # each installed model speaks a test sentence
 uv run --extra engines --group dev python scripts/e2e.py   # full API run: voice, samples, story, cache
 ```

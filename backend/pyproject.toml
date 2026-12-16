@@ -28,6 +28,9 @@ engines = [
     "ruamel.yaml>=0.18",
     "julius>=0.2",
     "einops>=0.7",
+    # Voice creator: speaker grouping runs the Wespeaker ONNX model; tqdm is used by vendored Demucs.
+    "onnxruntime>=1.18",
+    "tqdm>=4.60",
 ]
 
 [dependency-groups]

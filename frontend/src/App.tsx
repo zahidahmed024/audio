@@ -2,13 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Meta, type ModelsState, type Voice } from "./api";
 import Studio from "./pages/Studio";
 import Voices from "./pages/Voices";
+import Creator from "./pages/Creator";
 import Models from "./pages/Models";
 import SettingsPage from "./pages/Settings";
 
-type Page = "studio" | "voices" | "models" | "settings";
+type Page = "studio" | "voices" | "create" | "models" | "settings";
 const PAGES: { id: Page; label: string; hint: string }[] = [
   { id: "studio", label: "Studio", hint: "Write and listen" },
-  { id: "voices", label: "Voices", hint: "Record your voice" },
+  { id: "voices", label: "Voices", hint: "Record and edit voices" },
+  { id: "create", label: "Voice creator", hint: "From any recording" },
   { id: "models", label: "Models", hint: "Speech engines" },
   { id: "settings", label: "Settings", hint: "Quality and output" },
 ];
@@ -79,6 +81,8 @@ export default function App() {
           <Studio meta={meta} voices={voices} models={models} />
         ) : page === "voices" ? (
           <Voices meta={meta} voices={voices} models={models} refresh={refreshVoices} />
+        ) : page === "create" ? (
+          <Creator meta={meta} voices={voices} models={models} refreshVoices={refreshVoices} refreshModels={refreshModels} />
         ) : page === "models" ? (
           <Models models={models} refresh={refreshModels} />
         ) : (
