@@ -18,10 +18,12 @@ from . import audio_utils
 from .config import FRONTEND_DIST, OUTPUTS_DIR, ProsodyOverride, Settings, load_settings, resolve_device, save_settings
 from .emotions import ALIASES, EMOTIONS, PROSODY
 from .engines import EngineManager, create_engine
+from .credits import credits_for, credits_text
 from .engines.base import EngineError, VoiceRef
 from .jobs import JobQueue
 from .langdetect import LANGUAGE_NAMES, LANGUAGES
 from .lexicon import LEX_LANGS, Lexicon, LexiconError
+from .licences import LABELS as LICENCE_LABELS, licence_status
 from .listen import LISTEN_MODEL_ID, listen_task
 from .models_registry import CATALOG, ConfirmRequired, ModelError, Registry, hf_login, hf_status
 from .render import Renderer, RenderOptions
@@ -30,6 +32,8 @@ from .script_parser import Segment, parse
 from .studio_draft import DraftConflict, DraftStore, DraftUpdate
 from .voice_lab import (MAX_UPLOAD_BYTES, TEST_SENTENCES, VAD_SR, AnalyzeOptions, LabError, LabStore, analyze_task,
                         describe, transcribe_task)
+from .voice_library import CACHE_LIMIT_MB, MIO_ID, LibraryError, VoiceLibrary, suggest_names
+from .voice_library.fetch import MB
 from .voices import SCRIPTS, SlotTaken, VoiceError, VoiceSound, VoiceStore
 
 app = FastAPI(title="Voice Studio", version="0.2.0")
@@ -39,6 +43,7 @@ lexicon = Lexicon()
 renders = RenderStore()
 drafts = DraftStore()
 lab = LabStore()
+library = VoiceLibrary()
 manager = EngineManager(lambda: resolve_device(load_settings().device))
 renderer = Renderer(registry, manager, voices, lexicon)
 jobs = JobQueue(renderer, renders)
@@ -120,6 +125,17 @@ def _voice_name(voice_id: str | None) -> str | None:
         return None
 
 
+def _credits(plans: list, voice_id: str | None) -> list[dict]:
+    try:
+        profile = voices.get(voice_id) if voice_id else None
+    except VoiceError:
+        profile = None
+    speech = [p for p in plans if (p.kind if hasattr(p, "kind") else p.get("kind")) == "speech"]
+    model_ids = [p.model_id if hasattr(p, "model_id") else p.get("model_id") for p in speech]
+    uses_voice = any((p.sample if hasattr(p, "sample") else p.get("sample")) for p in speech)
+    return credits_for(model_ids, uses_voice, profile, registry)
+
+
 @app.post("/api/render")
 def render(req: RenderRequest):
     segments = _segments(req)
@@ -130,7 +146,8 @@ def render(req: RenderRequest):
     if errors:
         bad_request(ValueError(f"Segment {errors[0].index + 1}: {errors[0].error}"))
     title = req.title or next(s.text for s in segments if s.kind == "speech")
-    meta = {"text": req.text, "voice_id": req.voice_id, "voice_name": _voice_name(req.voice_id), "source": req.source}
+    meta = {"text": req.text, "voice_id": req.voice_id, "voice_name": _voice_name(req.voice_id), "source": req.source,
+            "credits": _credits(plans, req.voice_id)}
     job = jobs.submit("render", title, segments, _options(req), req.format or load_settings().output_format, meta)
     return job.to_dict()
 
@@ -223,6 +240,19 @@ def get_render(render_id: str):
         bad_request(exc, 404)
 
 
+@app.get("/api/renders/{render_id}/credits")
+def render_credits(render_id: str):
+    """Credit lines to publish with a render (saved when it was made; worked out again for older renders)."""
+    try:
+        record = renders.get(render_id)
+    except RenderNotFound as exc:
+        bad_request(exc, 404)
+    entries = record.get("credits")
+    if entries is None:
+        entries = _credits(record.get("segments") or [], record.get("voice_id"))
+    return {"entries": entries, "text": credits_text(entries)}
+
+
 @app.get("/api/renders/{render_id}/audio")
 def render_audio(render_id: str, download: bool = False):
     try:
@@ -273,9 +303,16 @@ class VoiceCreate(BaseModel):
     license: str | None = Field(None, max_length=80)
 
 
+def _voice_view(v) -> dict:
+    d = v.model_dump()
+    d["licence_status"] = licence_status(v.license)
+    d["licence_label"] = LICENCE_LABELS[d["licence_status"]]
+    return d
+
+
 @app.get("/api/voices")
 def list_voices():
-    return [v.model_dump() for v in voices.list()]
+    return [_voice_view(v) for v in voices.list()]
 
 
 @app.post("/api/voices")
@@ -291,12 +328,16 @@ class VoiceUpdate(BaseModel):
     description: str | None = Field(None, max_length=120)
     source: str | None = Field(None, max_length=400)
     license: str | None = Field(None, max_length=80)
+    engine: str | None = Field(None, max_length=60)   # "" = the language's engine
 
 
 @app.patch("/api/voices/{voice_id}")
 def update_voice(voice_id: str, req: VoiceUpdate):
+    if req.engine and registry.get(req.engine) is None:
+        bad_request(ValueError(f"Model '{req.engine}' is not installed."))
     try:
-        return voices.update_voice(voice_id, req.name, req.description, req.source, req.license).model_dump()
+        return _voice_view(voices.update_voice(voice_id, req.name, req.description, req.source, req.license,
+                                               req.engine))
     except VoiceError as exc:
         bad_request(exc, 404)
 
@@ -634,6 +675,128 @@ def lab_save(source_id: str, req: SaveClipRequest):
         except LabError:
             pass
     return {"voice_id": voice_id, "voice_name": name, "sample": sample.model_dump()}
+
+
+# -- voice library --------------------------------------------------------
+def _library_call(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except (LibraryError, VoiceError, EngineError, audio_utils.AudioError) as exc:
+        bad_request(exc)
+
+
+def _mio_ready() -> bool:
+    m = registry.get(MIO_ID)
+    return bool(m and m.status == "ready")
+
+
+def _library_job(source_id: str) -> dict | None:
+    job_id = library.jobs.get(source_id)
+    job = jobs.get(job_id) if job_id else None
+    return job.to_dict() if job else None
+
+
+@app.get("/api/library")
+def library_sources():
+    """The curated sources, whether each is fetched, and the cache use."""
+    out = []
+    for src in library.catalog.values():
+        idx = library.index(src.id)
+        out.append({
+            **src.model_dump(exclude={"params"}), "licence_name": src.licence_name,
+            "fetched": idx is not None, "fetched_at": idx.fetched_at if idx else None,
+            "licence_checked": idx.licence_checked if idx else None,
+            "speakers": len(idx.speakers) if idx else 0, "mb_read": idx.mb_read if idx else None,
+            "budget_mb": src.params.get("budget_mb"), "job": _library_job(src.id),
+        })
+    return {"sources": out, "mio_ready": _mio_ready(), "cache_mb": round(library.cache_bytes() / MB, 1),
+            "cache_limit_mb": CACHE_LIMIT_MB}
+
+
+@app.post("/api/library/{source_id}/fetch")
+def library_fetch(source_id: str):
+    """Fetch a source in the background: check its licence, read the takes, build samples."""
+    running = _library_job(source_id)
+    if running and running["status"] in ("queued", "running"):
+        return running
+    task = _library_call(library.fetch_task, source_id, registry, manager, voices)
+    job = jobs.submit_task("library", f"Fetch voices: {library.source(source_id).name}", task)
+    library.jobs[source_id] = job.id
+    return job.to_dict()
+
+
+@app.get("/api/library/{source_id}/speakers")
+def library_speakers(source_id: str):
+    idx = _library_call(library.index, source_id)
+    if idx is None:
+        return {"speakers": [], "notes": [], "fetched": False}
+    added: dict[str, list[dict]] = {}
+    for v in voices.list():
+        if v.library and v.library.source == source_id:
+            added.setdefault(v.library.speaker, []).append({"id": v.id, "name": v.name})
+    names = suggest_names(idx.speakers, {v.name for v in voices.list()})
+    return {
+        "fetched": True, "fetched_at": idx.fetched_at, "licence_checked": idx.licence_checked, "notes": idx.notes,
+        "speakers": [{**sp.model_dump(), "added_as": added.get(sp.id, []), "suggested_name": names.get(sp.id)}
+                     for sp in idx.speakers],
+    }
+
+
+@app.get("/api/library/{source_id}/{speaker_id}/{mood}/audio")
+def library_audio(source_id: str, speaker_id: str, mood: str):
+    path, _, _ = _library_call(library.clip, source_id, speaker_id, mood)
+    if not path.exists():
+        bad_request(LibraryError("Sample file is missing. Fetch the source again."), 404)
+    return FileResponse(path, media_type="audio/wav")
+
+
+class LibraryTry(BaseModel):
+    lang: Literal["bn", "hi", "en"] | None = None
+    mood: str | None = None
+
+
+@app.post("/api/library/{source_id}/{speaker_id}/try")
+def library_try(source_id: str, speaker_id: str, req: LibraryTry):
+    """Hear the speaker read a test sentence with Indic-Mio, before adding the voice."""
+    if not _mio_ready():
+        bad_request(ValueError("Install Indic-Mio on the Models page to try library voices."))
+    path, clip, sp = _library_call(library.clip, source_id, speaker_id, req.mood)
+    lang = req.lang or sp.lang
+    opts = RenderOptions(engines={lang: MIO_ID},
+                         reference=VoiceRef(path=path, transcript=clip.transcript, lang=sp.lang, emotion="neutral"),
+                         reference_sha=clip.sha256)
+    segments = [seg for seg in parse(f"[{lang}] {TEST_SENTENCES[lang]}") if seg.kind == "speech"]
+    errors = [p for p in renderer.plan(segments, opts) if p.error]
+    if errors:
+        bad_request(ValueError(errors[0].error))
+    for seg in segments:
+        seg.pause_after = 0.0
+    return jobs.submit("preview", f"Try {sp.label}", segments, opts, "wav").to_dict()
+
+
+class LibraryAdd(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    consent: bool
+    moods: list[str] | None = Field(None, max_length=12)
+
+
+@app.post("/api/library/{source_id}/{speaker_id}/add")
+def library_add(source_id: str, speaker_id: str, req: LibraryAdd):
+    """Copy the speaker's samples into a new voice that Indic-Mio always reads."""
+    if not _mio_ready():
+        bad_request(ValueError("Install Indic-Mio on the Models page first: library voices are read only by it."))
+    profile = _library_call(library.add_voice, source_id, speaker_id, req.name, req.consent, voices, req.moods)
+    return _voice_view(profile)
+
+
+@app.delete("/api/library/{source_id}")
+def library_remove(source_id: str):
+    """Remove a source's fetched samples. Voices already added keep their own copies."""
+    running = _library_job(source_id)
+    if running and running["status"] in ("queued", "running"):
+        bad_request(ValueError("Wait for the fetch to finish, or cancel it, first."))
+    _library_call(library.remove, source_id)
+    return {"ok": True}
 
 
 # -- pronunciation --------------------------------------------------------

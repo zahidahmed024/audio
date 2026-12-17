@@ -3,14 +3,16 @@ import { api, type Meta, type ModelsState, type Voice } from "./api";
 import Studio from "./pages/Studio";
 import Voices from "./pages/Voices";
 import Creator from "./pages/Creator";
+import Library from "./pages/Library";
 import Models from "./pages/Models";
 import SettingsPage from "./pages/Settings";
 
-type Page = "studio" | "voices" | "create" | "models" | "settings";
+type Page = "studio" | "voices" | "create" | "library" | "models" | "settings";
 const PAGES: { id: Page; label: string; hint: string }[] = [
   { id: "studio", label: "Studio", hint: "Write and listen" },
   { id: "voices", label: "Voices", hint: "Record and edit voices" },
   { id: "create", label: "Voice creator", hint: "From any recording" },
+  { id: "library", label: "Voice library", hint: "Free voices to add" },
   { id: "models", label: "Models", hint: "Speech engines" },
   { id: "settings", label: "Settings", hint: "Quality and output" },
 ];
@@ -83,6 +85,8 @@ export default function App() {
           <Voices meta={meta} voices={voices} models={models} refresh={refreshVoices} />
         ) : page === "create" ? (
           <Creator meta={meta} voices={voices} models={models} refreshVoices={refreshVoices} refreshModels={refreshModels} />
+        ) : page === "library" ? (
+          <Library voices={voices} refreshVoices={refreshVoices} />
         ) : page === "models" ? (
           <Models models={models} refresh={refreshModels} />
         ) : (

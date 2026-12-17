@@ -16,11 +16,12 @@ from .emotions import PROSODY, Prosody
 from .engines import EngineManager, create_engine
 from .engines.base import EngineError, SynthRequest, VoiceRef
 from .langdetect import LANGUAGE_NAMES
+from .licences import licence_status
 from .lexicon import Lexicon
 from .numbers import spell_numbers
 from .models_registry import InstalledModel, Registry
 from .script_parser import Segment
-from .voices import VoiceError, VoiceSound, VoiceStore
+from .voices import VoiceError, VoiceProfile, VoiceSound, VoiceStore
 
 CACHE_VERSION = 4
 SEGMENT_TARGET_DB = -20.0
@@ -114,7 +115,55 @@ class Renderer:
         self.lexicon = lexicon or Lexicon()
 
     # -- planning -----------------------------------------------------------
-    def _plan_one(self, seg: Segment, opts: RenderOptions, settings: Settings) -> _Work:
+    def _profile(self, opts: RenderOptions) -> VoiceProfile | None:
+        if not opts.voice_id or opts.reference is not None:
+            return None
+        try:
+            return self.voices.get(opts.voice_id)
+        except VoiceError:
+            return None
+
+    def _model_for(self, seg: Segment, opts: RenderOptions, profile: VoiceProfile | None,
+                   plan: SegmentPlan) -> InstalledModel | None:
+        """The model for a sentence. A voice tied to one engine (library voices: Indic-Mio) always uses it."""
+        if profile is not None and profile.engine:
+            m = self.registry.get(profile.engine)
+            if m is None or m.status != "ready":
+                plan.error = (f"{profile.name} is read only by {m.name if m else profile.engine}. "
+                              "Install it on the Models page.")
+                return None
+            if seg.lang not in m.languages:
+                plan.error = f"{m.name} cannot read {LANGUAGE_NAMES.get(seg.lang, seg.lang)}, so {profile.name} cannot either."
+                return None
+            return m
+        model = self.registry.engine_for(seg.lang, opts.engines.get(seg.lang))
+        if model is None:
+            plan.error = (f"No model installed for {LANGUAGE_NAMES.get(seg.lang, seg.lang)}. "
+                          "Install one on the Models page.")
+        return model
+
+    @staticmethod
+    def _commercial_problem(model: InstalledModel, profile: VoiceProfile | None, uses_sample: bool,
+                            plan: SegmentPlan) -> str | None:
+        """With 'Commercial use only' on: an error when the model or voice may not be used commercially."""
+        off = "Or turn off Commercial use only in Settings."
+        if model.commercial is False:
+            return f"{model.name} is for non-commercial use only. Choose another model on the Models page. {off}"
+        if uses_sample and profile is not None:
+            status = licence_status(profile.license)
+            if status == "restricted":
+                return (f"{profile.name}'s licence ({profile.license}) does not allow commercial use. "
+                        f"Choose another voice. {off}")
+            if status == "unconfirmed":
+                return (f"{profile.name} has no licence that allows commercial use. If it is your own voice, "
+                        f"set its licence to My own voice with Edit details on the Voices page. {off}")
+            if status == "share-alike":
+                plan.warnings.append(f"{profile.name} is share-alike ({profile.license}): audio you publish with it "
+                                     "must use the same licence.")
+        return None
+
+    def _plan_one(self, seg: Segment, opts: RenderOptions, settings: Settings,
+                  profile: VoiceProfile | None = None) -> _Work:
         plan = SegmentPlan(index=seg.index, kind=seg.kind, text=seg.text, lang=seg.lang, emotion=seg.emotion,
                            pause_after=seg.pause_after, spoken=seg.text)
         if seg.kind != "speech":
@@ -122,10 +171,8 @@ class Renderer:
         if opts.use_lexicon:
             plan.spoken, _ = self.lexicon.apply(seg.text, seg.lang)
         plan.spoken = spell_numbers(plan.spoken, seg.lang)
-        model = self.registry.engine_for(seg.lang, opts.engines.get(seg.lang))
+        model = self._model_for(seg, opts, profile, plan)
         if model is None:
-            plan.error = (f"No model installed for {LANGUAGE_NAMES.get(seg.lang, seg.lang)}. "
-                          "Install one on the Models page.")
             return _Work(plan, None, None, None)
         plan.model_id, plan.model_name = model.id, model.name
         probe = create_engine(model.info())
@@ -158,6 +205,11 @@ class Renderer:
             if picked is None:
                 plan.error = "The voice profile has no samples yet. Record at least a neutral sample."
                 return _Work(plan, model, None, None)
+            if settings.commercial_only:
+                problem = self._commercial_problem(model, profile, True, plan)
+                if problem:
+                    plan.error = problem
+                    return _Work(plan, model, None, None)
             sample, voice, matched = picked
             sha = sample.sha256
             plan.sample = f"{sample.emotion}/{sample.lang}"
@@ -192,7 +244,12 @@ class Renderer:
                 except VoiceError:
                     sound = None
             return _Work(plan, model, voice, sha, sound=None if sound is None or sound.is_flat() else sound)
-        elif caps.emotion_mode == "description":
+        if settings.commercial_only:
+            problem = self._commercial_problem(model, None, False, plan)
+            if problem:
+                plan.error = problem
+                return _Work(plan, model, None, None)
+        if caps.emotion_mode == "description":
             plan.strategy = "description"
             plan.speaker = storyteller(model.config.get("speakers") or {}, seg.lang, opts.speaker)
         else:
@@ -203,7 +260,8 @@ class Renderer:
 
     def plan(self, segments: list[Segment], opts: RenderOptions) -> list[SegmentPlan]:
         settings = load_settings()
-        works = [self._plan_one(s, opts, settings) for s in segments]
+        profile = self._profile(opts)
+        works = [self._plan_one(s, opts, settings, profile) for s in segments]
         for w in works:
             if w.model and not w.plan.error:
                 w.key = self._cache_key(w, opts, settings)
@@ -259,7 +317,8 @@ class Renderer:
                progress: Callable[[int, int, list[SegmentPlan]], None] | None = None,
                cancelled: Callable[[], bool] = lambda: False) -> tuple[np.ndarray, list[SegmentPlan]]:
         settings = load_settings()
-        works = [self._plan_one(s, opts, settings) for s in segments]
+        profile = self._profile(opts)
+        works = [self._plan_one(s, opts, settings, profile) for s in segments]
         errors = [w.plan for w in works if w.plan.error]
         if errors:
             raise EngineError(f"Segment {errors[0].index + 1}: {errors[0].error}")

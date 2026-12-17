@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = Path(os.environ.get("VOICESTUDIO_DATA", ROOT / "data"))
 MODELS_DIR = DATA / "models"
 VOICES_DIR = DATA / "voices"
+LIBRARY_DIR = DATA / "voice_library"
 OUTPUTS_DIR = DATA / "outputs"
 CACHE_DIR = DATA / "cache"
 SETTINGS_FILE = DATA / "settings.json"
@@ -25,7 +26,7 @@ FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 OUTPUT_SR = 24000
 
-for _d in (MODELS_DIR, VOICES_DIR, OUTPUTS_DIR, CACHE_DIR):
+for _d in (MODELS_DIR, VOICES_DIR, LIBRARY_DIR, OUTPUTS_DIR, CACHE_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 
@@ -51,6 +52,8 @@ class Settings(BaseModel):
     voice_cleanup: Literal["off", "mio", "all"] = "mio"
     # Volume of the finished audio, applied after the cache, so changing it renders nothing again.
     output_gain_db: float = Field(default=-4.0, ge=-12.0, le=0.0)
+    # Refuse voices and models whose licence does not allow commercial use (licences.py).
+    commercial_only: bool = True
 
 
 _lock = threading.Lock()

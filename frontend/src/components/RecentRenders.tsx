@@ -25,6 +25,18 @@ export default function RecentRenders({ refreshKey, onUseText }: Props) {
   const [renders, setRenders] = useState<RenderRecord[] | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<{ id: string; text: string } | null>(null);
+
+  async function copyCredits(id: string) {
+    try {
+      const { text } = await api.renderCredits(id);
+      await navigator.clipboard.writeText(text);
+      setCopied({ id, text: "Credits copied." });
+    } catch (err) {
+      setCopied({ id, text: `Could not copy credits: ${err instanceof Error ? err.message : String(err)}` });
+    }
+    window.setTimeout(() => setCopied((c) => (c?.id === id ? null : c)), 4000);
+  }
 
   useEffect(() => {
     let live = true;
@@ -59,6 +71,9 @@ export default function RecentRenders({ refreshKey, onUseText }: Props) {
           <div className="render-actions">
             <a className="link" href={api.renderAudioUrl(r.id, true)}>Download</a>
             <button className="link" onClick={() => onUseText(r)}>Use this text</button>
+            <button className="link" onClick={() => copyCredits(r.id)}
+              title="Copy the voice's source and licence, and the speech model, to paste where you publish">Copy credits</button>
+            {copied?.id === r.id && <span className="muted small" role="status">{copied.text}</span>}
             {confirm === r.id ? (
               <span className="confirm">
                 Delete this render?

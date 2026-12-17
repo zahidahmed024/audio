@@ -111,6 +111,11 @@ export default function SettingsPage({ meta, models, voices, refreshModels }: Pr
           <span>When there is no sample for a mood, approximate it with speed, pitch and loudness changes
             (and a breathy filter for whisper).</span>
         </label>
+        <label className="check wide">
+          <input type="checkbox" checked={settings.commercial_only} onChange={(e) => update("commercial_only", e.target.checked)} />
+          <span>Commercial use only. Stop a render when its model is for non-commercial use, or when the voice has no
+            licence that allows commercial use. Set your own voices to "My own voice" with Edit details on the Voices page.</span>
+        </label>
       </div>
       <div className="actions">
         <button className="btn primary" onClick={save}>Save settings</button>

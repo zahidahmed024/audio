@@ -135,6 +135,18 @@ Supported kinds:
 
 Models that need custom code from their repository are refused. Pickle checkpoints (`.pt`) need your confirmation and are loaded with `weights_only=True`.
 
+## Voice library
+
+The **Voice library** page lists voices from speech datasets whose licence allows commercial use without share-alike terms (CC BY 4.0 today). Indic-Mio reads every library voice, in Bangla, Hindi and English.
+
+1. Pick a source and press **Fetch voices**. The app first checks that the dataset's Hugging Face card still shows the licence in its catalog; if it changed, nothing is read. It then reads only what it needs (SUBESCO: one 1.6 GB stream, about 50 MB kept; Hi-Fi TTS: under 50 MB) and builds a 6 to 14 second sample per speaker and mood.
+2. Press a mood key to hear a sample, or **Try** to hear the speaker read a test sentence in any language. Cards say when a speaker sounds like one of your voices.
+3. **Add to my voices** copies the samples into a new voice with its source, licence and credit line, always read by Indic-Mio.
+
+Sources: SUBESCO (Bangla, 20 actors, 6 moods), Rasa (Bangla and Hindi, moods; request access on its Hugging Face page first), Hi-Fi TTS and LibriTTS-R (English). IndicVoices-R and FLEURS-R are listed as not offered, with the reason. The fetched samples sit in `data/voice_library/` (limit 500 MB); removing a source never touches voices you added.
+
+**Commercial use only** (Settings, on by default) stops a render that would use a non-commercial model or a voice whose licence does not allow commercial use. Voices without a licence count as not confirmed: set your own voices to "My own voice" with **Edit details**. Share-alike voices render with a warning. **Copy credits** under Recent renders copies the voice and model credit lines for where you publish.
+
 ## Licenses
 
 Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use. The voice creator's helpers allow commercial use too: Demucs (MIT) and WeSpeaker ResNet34 (CC BY 4.0: credit WeSpeaker, Wang et al., 2023, if you share work that relies on it).
@@ -150,8 +162,8 @@ The Voices page includes twenty voices built from short clips of openly licensed
 | Nusrat, Mithila, Farzana (female); Imran, Sabbir, Rafiq, Habib, Kamal, Jamil, Shakil, Fahim, Rakib, Nayeem (male) | Bangla (Bangladesh), with neutral, happy, sad, angry, fear and surprise samples | SUBESCO, the SUST Bangla Emotional Speech Corpus, CC BY 4.0. Credit the corpus (Sultana et al., 2021, [doi:10.5281/zenodo.4526477](https://doi.org/10.5281/zenodo.4526477)) if you share audio. |
 | Arif, Tanvir, Rashed | Bangla (Bangladesh) | OpenSLR 37, CC BY-SA 4.0. Credit the dataset if you share audio. |
 | Sourav | Bangla (Kolkata) | OpenSLR 37, CC BY-SA 4.0 |
-| Anirban | Bangla | IndicTTS Bengali (IIT Madras), CC BY 4.0 |
-| Rajesh | Hindi | IndicTTS Hindi (IIT Madras). Check the dataset card. |
+| Anirban | Bangla | IndicTTS Bengali (IIT Madras). IITM's own licence; commercial use not confirmed. |
+| Rajesh | Hindi | IndicTTS Hindi (IIT Madras). IITM's own licence; commercial use not confirmed. |
 | Daniel | English, with neutral, happy, sad and whisper samples | Expresso (Meta), CC BY-NC 4.0: non-commercial use only |
 
 The SUBESCO voices and Daniel have real mood samples. Their moods come from the actor's own voice. The other voices, and moods a voice has no sample for (such as whisper for the SUBESCO voices), use the sound-effect fallback. A voice with a sample in one language speaks other languages best with **SPRING F5**, because that model reads Bangla, Hindi and English transcripts.
@@ -171,13 +183,15 @@ backend/app/
   listen.py          speech-to-text checks and transcripts (Whisper)
   voice_lab.py       voice creator: uploads, clip finding and scoring, analysis jobs
   lab_models.py      helper models: music remover (Demucs) and speaker grouping (WeSpeaker)
+  voice_library/     voice library: curated sources (catalog.json), fetching, sample building
+  licences.py        licence status of voices; credits.py: credit lines for renders
   renders.py         saved renders; studio_draft.py: the shared Studio text
   models_registry.py catalog, Hugging Face search, detection, download
 backend/mcp_server.py MCP server that lets Claude use the app
 backend/vendor/miocodec/ MioCodec decoder source (MIT), copied because its package needs CUDA builds of torch
 backend/vendor/demucs/   htdemucs inference code (MIT), copied to avoid its training dependencies
 backend/vendor/parler_tts/ Parler-TTS inference code (Apache-2.0), adapted to transformers 5
-frontend/src/        React UI: Studio, Voices, Voice creator, Models, Settings
+frontend/src/        React UI: Studio, Voices, Voice creator, Voice library, Models, Settings
 data/                models, voices, cache, outputs (not in git)
 ```
 
@@ -187,7 +201,7 @@ The tests use a throwaway data folder, so they never touch your voices or settin
 
 ```bash
 cd backend
-uv run --extra engines --group dev pytest           # parser, voices, pronunciation, sound, MCP tools, voice creator
+uv run --extra engines --group dev pytest           # parser, voices, pronunciation, sound, MCP tools, voice creator, voice library
 uv run --extra engines python scripts/smoke.py      # each installed model speaks a test sentence
 uv run --extra engines --group dev python scripts/e2e.py   # full API run: voice, samples, story, cache
 ```

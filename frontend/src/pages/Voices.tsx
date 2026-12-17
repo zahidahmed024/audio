@@ -22,7 +22,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [details, setDetails] = useState<({ name: string; description: string } & Origin) | null>(null);
+  const [details, setDetails] = useState<({ name: string; description: string; engine: string } & Origin) | null>(null);
   const [origin, setOrigin] = useState<Origin>({ source: "", license: "My own voice" });
   const player = useRef<HTMLAudioElement | null>(null);
 
@@ -66,6 +66,9 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
     player.current.play();
   }
 
+  const cloningModels = models.installed.filter((m) => m.status === "ready" && m.caps?.cloning);
+  const pinnedModel = voice?.engine ? models.installed.find((m) => m.id === voice.engine && m.status === "ready") : undefined;
+
   // Which languages actually use recorded samples, given the engines chosen on the Models page.
   const engineNote = LANGS.map((lang) => {
     const id = models.defaults[lang];
@@ -87,6 +90,9 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                 <span className="voice-item-name">
                   {v.name}
                   {v.description && <span className="voice-item-desc">{v.description}</span>}
+                  {v.licence_status && v.licence_status !== "commercial" && (
+                    <span className={`flag lic-${v.licence_status} voice-item-flag`}>{v.licence_label}</span>
+                  )}
                 </span>
                 <span className="muted">{v.samples.length} {v.samples.length === 1 ? "sample" : "samples"}</span>
               </button>
@@ -133,6 +139,16 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                       onChange={(e) => setDetails({ ...details, description: e.target.value })} />
                   </label>
                   <VoiceOrigin idPrefix="edit" value={details} onChange={(o) => setDetails({ ...details, ...o })} />
+                  <label className="field">
+                    <span>Read by</span>
+                    <select value={details.engine} onChange={(e) => setDetails({ ...details, engine: e.target.value })}>
+                      <option value="">The language's model (Models page)</option>
+                      {cloningModels.map((m) => <option key={m.id} value={m.id}>Always {m.name}</option>)}
+                      {details.engine && !cloningModels.some((m) => m.id === details.engine) && (
+                        <option value={details.engine}>Always {details.engine} (not installed)</option>
+                      )}
+                    </select>
+                  </label>
                   <span className="voice-tools">
                     <button className="btn primary small">Save</button>
                     <button type="button" className="btn ghost small" onClick={() => setDetails(null)}>Cancel</button>
@@ -142,7 +158,18 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                 <div>
                   <h2>{voice.name}</h2>
                   {voice.description && <p className="muted">{voice.description}</p>}
-                  {voice.license && <p className="voice-source">Licence: {voice.license}</p>}
+                  {voice.license && (
+                    <p className="voice-source">
+                      Licence: {voice.license}{" "}
+                      {voice.licence_status && <span className={`flag lic-${voice.licence_status}`}>{voice.licence_label}</span>}
+                    </p>
+                  )}
+                  {voice.engine && (
+                    <p className="voice-source">
+                      Always read by {models.installed.find((m) => m.id === voice.engine)?.name ?? voice.engine}
+                      {voice.library ? ", as a voice library voice." : "."}
+                    </p>
+                  )}
                   {voice.source && <p className="voice-source">{voice.source}</p>}
                   {!voice.license && !voice.source && (
                     <p className="voice-source">No source or licence recorded. Add them with Edit details.</p>
@@ -150,7 +177,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                 </div>
               )}
               <span className="voice-tools">
-                {!details && <button className="btn ghost" onClick={() => setDetails({ name: voice.name, description: voice.description ?? "", source: voice.source ?? "", license: voice.license ?? "" })}>Edit details</button>}
+                {!details && <button className="btn ghost" onClick={() => setDetails({ name: voice.name, description: voice.description ?? "", source: voice.source ?? "", license: voice.license ?? "", engine: voice.engine ?? "" })}>Edit details</button>}
                 <a className="btn ghost" href={api.exportVoiceUrl(voice.id)} download>Export</a>
               </span>
               {confirmDelete ? (
@@ -164,6 +191,13 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
               )}
             </header>
 
+            {voice.engine ? (
+              <p className="engine-notes">
+                {pinnedModel
+                  ? `${pinnedModel.name} reads this voice in ${pinnedModel.languages.map((l) => LANG_NAMES[l]).join(", ")}, whatever the language of its samples. One sample per mood is enough.`
+                  : `This voice is read only by ${voice.engine}, which is not installed. Install it on the Models page, or change Read by with Edit details.`}
+              </p>
+            ) : (
             <ul className="engine-notes">
               {engineNote.map(({ lang, model, clones }) => (
                 <li key={lang}>
@@ -174,6 +208,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
                 </li>
               ))}
             </ul>
+            )}
             {notice && <p className="notice" role="status">{notice}</p>}
 
             <table className="sample-grid">

@@ -282,7 +282,11 @@ export default function Studio({ meta, voices, models }: Props) {
           <span>Voice</span>
           <select value={voice?.id ?? ""} onChange={(e) => setVoiceId(e.target.value)}>
             <option value="">No voice selected</option>
-            {voices.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.samples.length} samples)</option>)}
+            {voices.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} ({v.samples.length} samples){v.licence_status && v.licence_status !== "commercial" ? `, ${v.licence_label?.toLowerCase()}` : ""}
+              </option>
+            ))}
           </select>
         </label>
         {tellerLangs.map((lang) => {

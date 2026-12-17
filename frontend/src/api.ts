@@ -30,7 +30,7 @@ export interface SegmentPlan {
 
 export interface Job {
   id: string;
-  kind: "render" | "preview" | "listen" | "analyze" | "transcribe";
+  kind: "render" | "preview" | "listen" | "analyze" | "transcribe" | "library";
   title: string;
   status: "queued" | "running" | "done" | "error" | "cancelled";
   done: number;
@@ -127,8 +127,81 @@ export interface Voice {
   description: string | null;
   source: string | null;
   license?: string | null;
+  engine?: string | null;
+  library?: { source: string; speaker: string; licence_checked: string; url: string | null } | null;
+  licence_status?: LicenceStatus;
+  licence_label?: string;
   sound: VoiceSound;
   samples: Sample[];
+}
+
+export type LicenceStatus = "commercial" | "share-alike" | "restricted" | "unconfirmed";
+
+export interface LibrarySource {
+  id: string;
+  name: string;
+  description: string;
+  home: string;
+  licence: string;
+  licence_name: string;
+  licence_page: string;
+  credit: string;
+  languages: Lang[];
+  accent: string | null;
+  moods: string[];
+  access: "open" | "gated";
+  download_note: string | null;
+  enabled: boolean;
+  disabled_reason: string | null;
+  fetched: boolean;
+  fetched_at: string | null;
+  licence_checked: string | null;
+  speakers: number;
+  mb_read: number | null;
+  budget_mb: number | null;
+  job: Job | null;
+}
+
+export interface LibraryState {
+  sources: LibrarySource[];
+  mio_ready: boolean;
+  cache_mb: number;
+  cache_limit_mb: number;
+}
+
+export interface LibraryClip {
+  mood: string;
+  duration: number;
+  transcript: string;
+  quality: number;
+  snr_db: number;
+  notes: string[];
+}
+
+export interface LibrarySpeaker {
+  id: string;
+  label: string;
+  dataset_speaker: string;
+  lang: Lang;
+  gender: "female" | "male" | null;
+  gender_estimated: boolean;
+  pitch_hz: number | null;
+  quality: number;
+  notes: string[];
+  clips: LibraryClip[];
+  sounds_like: { voice_id: string; name: string; similarity: number } | null;
+  added_as: { id: string; name: string }[];
+  suggested_name: string | null;
+}
+
+export interface RenderCredit {
+  kind: "voice" | "model";
+  name: string;
+  licence: string | null;
+  status: LicenceStatus;
+  status_label: string;
+  source: string | null;
+  line: string;
 }
 
 export type Track = "original" | "voice";
@@ -266,6 +339,7 @@ export interface Settings {
   prosody: Record<string, ProsodyOverride>;
   voice_cleanup: "off" | "mio" | "all";
   output_gain_db: number;
+  commercial_only: boolean;
 }
 
 export class ApiError extends Error {
@@ -343,6 +417,7 @@ export const api = {
   renders: (limit = 30) => request<RenderRecord[]>("GET", `/renders?limit=${limit}`),
   deleteRender: (id: string) => request<{ ok: boolean }>("DELETE", `/renders/${id}`),
   renderAudioUrl: (id: string, download = false) => `/api/renders/${id}/audio${download ? "?download=true" : ""}`,
+  renderCredits: (id: string) => request<{ entries: RenderCredit[]; text: string }>("GET", `/renders/${id}/credits`),
 
   studio: () => request<StudioDraft>("GET", "/studio"),
   saveStudio: (d: { text: string; voice_id: string | null; speed: number; base_version?: number }) =>
@@ -358,7 +433,8 @@ export const api = {
   unload: () => request<{ ok: boolean }>("POST", "/models/unload"),
 
   // Voice editing
-  updateVoice: (id: string, patch: { name?: string; description?: string; source?: string; license?: string }) =>
+  updateVoice: (id: string,
+    patch: { name?: string; description?: string; source?: string; license?: string; engine?: string }) =>
     request<Voice>("PATCH", `/voices/${id}`, patch),
   updateSample: (voiceId: string, sampleId: string,
     patch: { transcript?: string; emotion?: string; lang?: Lang; replace?: boolean }) =>
@@ -411,6 +487,20 @@ export const api = {
     form.append("lang", lang);
     return request<Job>("POST", "/lab/transcribe", form);
   },
+  // Voice library
+  library: () => request<LibraryState>("GET", "/library"),
+  libraryFetch: (source: string) => request<Job>("POST", `/library/${source}/fetch`),
+  libraryRemove: (source: string) => request<{ ok: boolean }>("DELETE", `/library/${source}`),
+  librarySpeakers: (source: string) =>
+    request<{ fetched: boolean; fetched_at?: string; licence_checked?: string; notes: string[]; speakers: LibrarySpeaker[] }>(
+      "GET", `/library/${source}/speakers`),
+  libraryAudioUrl: (source: string, speaker: string, mood: string) =>
+    `/api/library/${source}/${encodeURIComponent(speaker)}/${mood}/audio`,
+  libraryTry: (source: string, speaker: string, lang: Lang) =>
+    request<Job>("POST", `/library/${source}/${encodeURIComponent(speaker)}/try`, { lang }),
+  libraryAdd: (source: string, speaker: string, req: { name: string; consent: boolean; moods: string[] }) =>
+    request<Voice>("POST", `/library/${source}/${encodeURIComponent(speaker)}/add`, req),
+
   hfStatus: () => request<{ logged_in: boolean; user: string | null; error?: string }>("GET", "/hf/status"),
   hfLogin: (token: string) => request<{ logged_in: boolean; user: string | null }>("POST", "/hf/login", { token }),
 };

@@ -74,6 +74,14 @@ class VoiceSound(BaseModel):
         return all(abs(v) < 1e-3 for v in (self.pitch, self.bass, self.mid, self.treble, self.loudness))
 
 
+class LibraryRef(BaseModel):
+    """Where a voice from the voice library came from."""
+    source: str                      # catalog source id, e.g. "subesco"
+    speaker: str                     # speaker id within the source
+    licence_checked: str             # when the source's licence was last confirmed (ISO date)
+    url: str | None = None           # the source's page
+
+
 class VoiceProfile(BaseModel):
     id: str
     name: str
@@ -83,6 +91,8 @@ class VoiceProfile(BaseModel):
     description: str | None = None   # e.g. "Male, Bangla (Bangladesh)"
     source: str | None = None        # where the recordings come from: a link, dataset credit or note
     license: str | None = None       # the terms they may be used under, e.g. "CC BY 4.0" or "My own voice"
+    engine: str | None = None        # model id that always reads this voice (library voices: "indic-mio")
+    library: LibraryRef | None = None
     sound: VoiceSound = Field(default_factory=VoiceSound)
     samples: list[Sample] = Field(default_factory=list)
 
@@ -102,6 +112,7 @@ class VoiceExport(BaseModel):
     description: str | None = Field(None, max_length=120)
     source: str | None = Field(None, max_length=400)
     license: str | None = Field(None, max_length=80)
+    engine: str | None = Field(None, max_length=60)
     sound: VoiceSound = Field(default_factory=VoiceSound)
     samples: list[ExportSample] = Field(default_factory=list, max_length=40)
 
@@ -187,7 +198,8 @@ class VoiceStore:
         return VoiceProfile.model_validate_json(p.read_text(encoding="utf-8"))
 
     def create(self, name: str, consent: bool, description: str | None = None,
-               source: str | None = None, license: str | None = None) -> VoiceProfile:
+               source: str | None = None, license: str | None = None, engine: str | None = None,
+               library: LibraryRef | None = None) -> VoiceProfile:
         if not consent:
             raise VoiceError("Confirm that this is your voice, or that you have the speaker's permission.")
         name = name.strip()[:60]
@@ -195,7 +207,8 @@ class VoiceStore:
             raise VoiceError("Name is required.")
         now = _now()
         profile = VoiceProfile(id=uuid.uuid4().hex[:12], name=name, consent=True, consent_at=now, created=now,
-                               description=description, source=_clip(source, 400), license=_clip(license, 80))
+                               description=description, source=_clip(source, 400), license=_clip(license, 80),
+                               engine=_clip(engine, 60), library=library)
         with self._lock:
             self._save(profile)
         return profile
@@ -254,7 +267,8 @@ class VoiceStore:
 
     # -- editing ----------------------------------------------------------------
     def update_voice(self, voice_id: str, name: str | None = None, description: str | None = None,
-                     source: str | None = None, license: str | None = None) -> VoiceProfile:
+                     source: str | None = None, license: str | None = None,
+                     engine: str | None = None) -> VoiceProfile:
         """Change a voice's details. None keeps a field; an empty string clears it."""
         with self._lock:
             profile = self.get(voice_id)
@@ -266,6 +280,8 @@ class VoiceStore:
                 profile.source = _clip(source, 400)
             if license is not None:
                 profile.license = _clip(license, 80)
+            if engine is not None:
+                profile.engine = _clip(engine, 60)
             self._save(profile)
             return profile
 
@@ -357,7 +373,7 @@ class VoiceStore:
     def export_zip(self, voice_id: str) -> bytes:
         profile = self.get(voice_id)
         manifest = VoiceExport(name=profile.name, description=profile.description, source=profile.source,
-                               license=profile.license, sound=profile.sound,
+                               license=profile.license, engine=profile.engine, sound=profile.sound,
                                samples=[ExportSample(emotion=x.emotion, lang=x.lang, transcript=x.transcript,
                                                      file=f"samples/{x.file}") for x in profile.samples])
         buf = io.BytesIO()
@@ -392,7 +408,7 @@ class VoiceStore:
             names = {v.name for v in self.list()}
             name = manifest.name if manifest.name not in names else f"{manifest.name} (imported)"
             profile = self.create(name, consent=True, description=manifest.description, source=manifest.source,
-                                  license=manifest.license)
+                                  license=manifest.license, engine=manifest.engine)
             try:
                 self.set_sound(profile.id, manifest.sound)
                 with tempfile.TemporaryDirectory() as tmp:

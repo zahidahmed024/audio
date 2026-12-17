@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import shutil
 import subprocess
 from pathlib import Path
@@ -32,6 +33,18 @@ def decode(path: str | Path, sr: int) -> np.ndarray:
     """Decode any audio file ffmpeg can read to mono float32 at sample rate sr."""
     raw = _run_ffmpeg(["-i", str(path), "-ac", "1", "-ar", str(sr), "-f", "f32le", "pipe:1"])
     return np.frombuffer(raw, dtype=np.float32).copy()
+
+
+def decode_bytes(data: bytes, sr: int) -> np.ndarray:
+    """Decode an encoded audio file held in memory (wav, flac, ogg, mp3, ...) to mono float32 at sr."""
+    try:
+        x, src_sr = sf.read(io.BytesIO(data), dtype="float32", always_2d=False)
+    except Exception:  # noqa: BLE001 - soundfile cannot read every format; ffmpeg can
+        raw = _run_ffmpeg(["-i", "pipe:0", "-ac", "1", "-ar", str(sr), "-f", "f32le", "pipe:1"], stdin=data)
+        return np.frombuffer(raw, dtype=np.float32).copy()
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    return resample(np.ascontiguousarray(x, dtype=np.float32), int(src_sr), sr)
 
 
 def ffmpeg_filter(x: np.ndarray, sr: int, audio_filter: str, out_sr: int | None = None) -> np.ndarray:
