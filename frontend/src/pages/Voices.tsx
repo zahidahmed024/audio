@@ -1,10 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, LANG_NAMES, LANGS, type Lang, type Meta, type ModelsState, type Voice } from "../api";
 import Recorder from "../components/Recorder";
 import SampleEditor from "../components/SampleEditor";
 import VoiceOrigin, { type Origin } from "../components/VoiceOrigin";
 import SoundPanel from "../components/SoundPanel";
 import { EMOTION_LABELS, EMOTION_ORDER, emotionColor } from "../emotions";
+
+type Gender = "female" | "male" | "other";
+
+const GENDER_LABELS: Record<Gender, string> = { female: "Female", male: "Male", other: "Other" };
+
+// Voices have no gender field: the description starts with it, as in "Male, Bangla (Bangladesh)".
+function voiceGender(v: Voice): Gender {
+  const d = (v.description ?? "").toLowerCase();
+  if (/\bfemale\b/.test(d)) return "female";
+  if (/\bmale\b/.test(d)) return "male";
+  return "other";
+}
 
 interface Props {
   meta: Meta;
@@ -24,16 +36,50 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [details, setDetails] = useState<({ name: string; description: string; engine: string } & Origin) | null>(null);
   const [origin, setOrigin] = useState<Origin>({ source: "", license: "My own voice" });
+  const [gender, setGender] = useState<Gender | "all">("all");
+  const [langFilter, setLangFilter] = useState<Lang | "all">("all");
+  const [commercialOnly, setCommercialOnly] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
+  const listBox = useRef<HTMLDivElement | null>(null);
 
   const voice = voices.find((v) => v.id === selectedId) ?? voices[0] ?? null;
   useEffect(() => { setConfirmDelete(false); setDetails(null); setEditing(null); }, [voice?.id]);
+
+  const genderCounts = useMemo(() => {
+    const counts: Record<Gender, number> = { female: 0, male: 0, other: 0 };
+    for (const v of voices) counts[voiceGender(v)] += 1;
+    return counts;
+  }, [voices]);
+  const voiceLangs = LANGS.filter((l) => voices.some((v) => v.samples.some((s) => s.lang === l)));
+  const shown = voices.filter((v) =>
+    (gender === "all" || voiceGender(v) === gender)
+    && (langFilter === "all" || v.samples.some((s) => s.lang === langFilter))
+    && (!commercialOnly || v.licence_status === "commercial"));
+  const filtered = gender !== "all" || langFilter !== "all" || commercialOnly;
+
+  function clearFilters() {
+    setGender("all");
+    setLangFilter("all");
+    setCommercialOnly(false);
+  }
+
+  // Keep the chosen voice in view inside the scrolling list, without moving the page.
+  useEffect(() => {
+    const box = listBox.current;
+    const item = box?.querySelector<HTMLElement>(".voice-item.active");
+    if (!box || !item) return;
+    if (item.offsetTop < box.scrollTop) box.scrollTop = item.offsetTop - 4;
+    else if (item.offsetTop + item.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTop = item.offsetTop + item.offsetHeight - box.clientHeight + 4;
+    }
+  }, [voice?.id, shown.length]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     try {
       const v = await api.createVoice(name, consent, origin);
+      clearFilters();
       await refresh();
       setSelectedId(v.id);
       setName("");
@@ -83,8 +129,52 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
           <h1>Voices</h1>
           <p>Record short samples. The engine copies your voice, and the mood of each sample.</p>
         </header>
+        {voices.length > 0 && (
+          <div className="voice-filters">
+            <div className="scope" role="group" aria-label="Show voices">
+              <button type="button" aria-pressed={gender === "all"} className={gender === "all" ? "on" : ""}
+                onClick={() => setGender("all")}>
+                All <span className="count">{voices.length}</span>
+              </button>
+              {(["female", "male", "other"] as Gender[])
+                .filter((g) => genderCounts[g] > 0 || gender === g)
+                .map((g) => (
+                  <button key={g} type="button" aria-pressed={gender === g} className={gender === g ? "on" : ""}
+                    title={g === "other" ? "Voices whose description does not say Male or Female" : undefined}
+                    onClick={() => setGender(g)}>
+                    {GENDER_LABELS[g]} <span className="count">{genderCounts[g]}</span>
+                  </button>
+                ))}
+            </div>
+            <div className="voice-filters-row">
+              {voiceLangs.length > 1 && (
+                <label className="voice-filter-lang">
+                  <span className="sr-only">Language</span>
+                  <select value={langFilter} onChange={(e) => setLangFilter(e.target.value as Lang | "all")}>
+                    <option value="all">All languages</option>
+                    {voiceLangs.map((l) => <option key={l} value={l}>{LANG_NAMES[l]}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="check">
+                <input type="checkbox" checked={commercialOnly} onChange={(e) => setCommercialOnly(e.target.checked)} />
+                <span>Commercial use OK</span>
+              </label>
+            </div>
+            {filtered && (
+              <p className="voice-filters-count muted">
+                {shown.length} of {voices.length} voices
+                <button type="button" className="btn ghost small" onClick={clearFilters}>Show all</button>
+              </p>
+            )}
+          </div>
+        )}
+        <div className="voice-scroll" ref={listBox}>
+        {filtered && shown.length === 0 && (
+          <p className="voice-none muted">No voice matches these filters.</p>
+        )}
         <ul>
-          {voices.map((v) => (
+          {shown.map((v) => (
             <li key={v.id}>
               <button className={voice?.id === v.id ? "voice-item active" : "voice-item"} onClick={() => setSelectedId(v.id)}>
                 <span className="voice-item-name">
@@ -99,6 +189,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
             </li>
           ))}
         </ul>
+        </div>
         <form className="new-voice" onSubmit={create}>
           <h2>New voice</h2>
           <label className="field">
@@ -114,7 +205,7 @@ export default function Voices({ meta, voices, models, refresh }: Props) {
           {error && <p className="error">{error}</p>}
           <p className="muted small-text">Have a recording already? <a href="#create">Make a voice from it</a>.</p>
         </form>
-        <ImportVoice onImported={async (v) => { await refresh(); setSelectedId(v.id); }} />
+        <ImportVoice onImported={async (v) => { clearFilters(); await refresh(); setSelectedId(v.id); }} />
       </aside>
 
       <section className="voice-detail" aria-label="Samples">
