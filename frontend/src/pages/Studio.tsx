@@ -39,7 +39,10 @@ function strategyLine(s: SegmentPlan): string {
     const [emo, lang] = s.sample.split("/");
     return `${s.model_name}, from your ${(EMOTION_LABELS[emo] ?? emo).toLowerCase()} sample in ${LANG_NAMES[lang as "bn"] ?? lang}`;
   }
-  if (s.strategy === "description" && s.speaker) return `${s.model_name}, read by ${s.speaker}`;
+  if (s.speaker) {
+    const effect = s.strategy === "dsp" ? `, ${STRATEGY_TEXT.dsp}` : "";
+    return `${s.model_name}, read by ${s.speaker}${effect}`;
+  }
   return `${s.model_name}, ${STRATEGY_TEXT[s.strategy]}`;
 }
 
@@ -80,17 +83,6 @@ export default function Studio({ meta, voices, models }: Props) {
     try { return JSON.parse(tellersRaw) ?? {}; } catch { return {}; }
   }, [tellersRaw]);
   const speaker = Object.entries(tellers).filter(([, n]) => n).map(([l, n]) => `${l}:${n}`).join(",");
-  const storytellers = useMemo(() => {
-    const byLang: Partial<Record<Lang, Storyteller[]>> = {};
-    for (const m of models.installed) {
-      if (m.status !== "ready") continue;
-      for (const [lang, list] of Object.entries(m.caps?.storytellers ?? {}) as [Lang, Storyteller[]][]) {
-        const seen = new Set((byLang[lang] ?? []).map((t) => t.name));
-        byLang[lang] = [...(byLang[lang] ?? []), ...list.filter((t) => !seen.has(t.name))];
-      }
-    }
-    return byLang;
-  }, [models.installed]);
   const request = { text, voice_id: voice?.id ?? null, speaker: speaker || null, speed };
 
   useEffect(() => {
@@ -105,11 +97,17 @@ export default function Studio({ meta, voices, models }: Props) {
 
   const speech = plan.filter((s) => s.kind === "speech");
   const blocking = speech.find((s) => s.error);
-  const tellerLangs = LANGS.filter((l) => speech.some((s) => s.strategy === "description" && s.lang === l)
-    && (storytellers[l]?.length ?? 0) > 0);
+  // Each engine has its own storytellers, so offer those of the engine that reads the language.
+  const storytellers: Partial<Record<Lang, Storyteller[]>> = {};
+  for (const s of speech) {
+    if (!s.speaker || storytellers[s.lang]) continue;
+    const list = models.installed.find((m) => m.id === s.model_id)?.caps?.storytellers?.[s.lang];
+    if (list?.length) storytellers[s.lang] = list;
+  }
+  const tellerLangs = LANGS.filter((l) => storytellers[l]);
   // Lines on a cloning engine carry the voice's sample; lines read by a storyteller do not.
   const voiceUnused = !!voice && speech.length > 0 && !speech.some((s) => s.sample);
-  const tellerEngines = [...new Set(speech.filter((s) => s.strategy === "description").map((s) => s.model_name))];
+  const tellerEngines = [...new Set(speech.filter((s) => s.speaker).map((s) => s.model_name))];
   const busy = job?.status === "queued" || job?.status === "running";
   const warnings = speech.reduce((n, s) => n + s.warnings.length, 0);
 

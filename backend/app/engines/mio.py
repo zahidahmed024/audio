@@ -89,7 +89,7 @@ class MioEngine(TTSEngine):
     @property
     def caps(self) -> Capabilities:
         return Capabilities(languages=self.model.languages, cloning=True, emotion_mode="tags",
-                            sample_rate=44100, native_speed=False)
+                            sample_rate=44100, native_speed=False, reads_transcript=False)
 
     def emotion_tag(self, emotion: str, lang: str) -> str | None:
         return emotion_tag(emotion, lang)

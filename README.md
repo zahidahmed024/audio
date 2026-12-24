@@ -73,6 +73,8 @@ A cloning engine copies the style of the sample it is given. When you record an 
 
 **Indic-Mio** works differently: it takes only the sound of the voice from your sample, and the model itself acts out the mood. Moods it was not trained on (whisper in Bangla and Hindi, for example) use the effect instead. It sometimes speaks a sentence badly. Edit the sentence a little (a comma, a word) to get a new take. Claude's `listen` tool finds such sentences.
 
+**Kokoro** and **Pocket TTS (ready-made voices)** have storytellers of their own and no moods. Moods use the effect. **Pocket TTS (clones voices)** copies the tone and pace of your sample, like F5, but does not need its transcript.
+
 A cloning model can only read its own languages, so record samples in the language of each model. For example, F5-Hindi cannot read an English transcript.
 
 ## Fixing words and shaping the sound
@@ -122,7 +124,7 @@ When Claude puts a story into the editor, the Studio shows "Claude updated the s
 
 ## Speed on this Mac
 
-On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Indic Parler-TTS takes about 3 seconds per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
+On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Indic Parler-TTS takes about 3 seconds per second of speech. Kokoro and Pocket TTS run on the processor and take about 0.2 seconds per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
 
 ## Adding models from Hugging Face
 
@@ -132,6 +134,8 @@ Supported kinds:
 - **Parler-TTS** models, such as Indic Parler-TTS. The model code is included (`backend/vendor/parler_tts`); do not install the `parler-tts` package, because it pins an old transformers version that breaks the other engines.
 - **VITS** models such as Meta MMS.
 - **MioTTS / Indic-Mio** models (a Qwen3 model that writes `<|s_0|>` speech tokens). The MioCodec decoder downloads with the model.
+
+**Kokoro-82M** (English, Hindi) and **Pocket TTS** (English) are in the recommended list on the Models page; other checkpoints of these two kinds are not supported. Neither reads Bangla. Pocket TTS comes in two downloads: the one with ready-made voices is open, and the one that clones voices needs a Hugging Face login and acceptance of its terms on [its page](https://huggingface.co/kyutai/pocket-tts).
 
 Models that need custom code from their repository are refused. Pickle checkpoints (`.pt`) need your confirmation and are loaded with `weights_only=True`.
 
@@ -149,7 +153,7 @@ Sources: SUBESCO (Bangla, 20 actors, 6 moods), Rasa (Bangla and Hindi, moods; re
 
 ## Licenses
 
-Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use. The voice creator's helpers allow commercial use too: Demucs (MIT) and WeSpeaker ResNet34 (CC BY 4.0: credit WeSpeaker, Wang et al., 2023, if you share work that relies on it).
+Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use. So do Kokoro (Apache-2.0) and Pocket TTS (CC BY 4.0: credit Kyutai). Pocket TTS voices made from non-commercial recordings (Cosette, Jean) are left out. Kokoro's text reader uses espeak-ng, which is GPL-3.0: that does not affect the audio, but it matters if you distribute the app. The voice creator's helpers allow commercial use too: Demucs (MIT) and WeSpeaker ResNet34 (CC BY 4.0: credit WeSpeaker, Wang et al., 2023, if you share work that relies on it).
 
 Only clone voices you own, or voices whose speaker has given you permission.
 
@@ -176,7 +180,8 @@ Voice cloning needs a cloning model. If the Bangla engine on the Settings page i
 backend/app/
   script_parser.py   text and tags into sentences (language, mood, pauses)
   emotions.py        mood words in 3 languages, effect presets, descriptions
-  engines/           f5.py (cloning), mio.py (Indic-Mio), parler.py (described voices), hf_pipeline.py (MMS/VITS)
+  engines/           f5.py (cloning), mio.py (Indic-Mio), parler.py (described voices), hf_pipeline.py (MMS/VITS),
+                     kokoro.py and pocket.py (small, fast models)
   render.py          routing, mood strategy, cache, joining
   voices.py          voice profiles, samples and sound settings
   lexicon.py         pronunciation fixes

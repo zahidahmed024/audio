@@ -163,9 +163,10 @@ def _segment_view(s: dict) -> dict:
     view = {"index": s["index"], "text": s["text"], "lang": s["lang"], "mood": s["emotion"]}
     if s.get("spoken") and s["spoken"] != s["text"]:
         view["spoken_as"] = s["spoken"]
-    for key in ("model_name", "strategy", "sample", "error"):
+    names = {"model_name": "engine", "speaker": "storyteller"}
+    for key in ("model_name", "strategy", "sample", "speaker", "error"):
         if s.get(key):
-            view["engine" if key == "model_name" else key] = s[key]
+            view[names.get(key, key)] = s[key]
     if s.get("warnings"):
         view["warnings"] = s["warnings"]
     if s.get("cached"):
@@ -198,7 +199,10 @@ async def studio_status() -> dict:
     models = await studio.request("GET", "/api/models")
     installed = [{"id": m["id"], "name": m["name"], "languages": m["languages"], "status": m["status"],
                   "progress": round(m.get("progress", 0), 2), "clones_voices": bool(m.get("caps") and m["caps"]["cloning"]),
-                  "kind": "listening" if m["family"] == "asr" else "speech"} for m in models["installed"]]
+                  "kind": "listening" if m["family"] == "asr" else "speech",
+                  **({"storytellers": {lang: [t["name"] for t in tellers] for lang, tellers in
+                                       m["caps"]["storytellers"].items()}}
+                     if (m.get("caps") or {}).get("storytellers") else {})} for m in models["installed"]]
     listen = next((m for m in installed if m["kind"] == "listening"), None)
     return {"device": health["device"], "loaded_model": health["loaded_model"],
             "engine_per_language": models["defaults"], "installed_models": installed,
@@ -231,12 +235,15 @@ async def list_moods() -> dict:
 
 @mcp.tool()
 async def check_script(text: str, voice: str | None = None, speed: float = 1.0,
-                       engines: dict[str, str] | None = None) -> dict:
+                       engines: dict[str, str] | None = None, storyteller: str | None = None) -> dict:
     """Check a script before rendering: how it splits into sentences, and each sentence's language, mood,
     engine, voice sample, pronunciation changes, warnings and errors. Nothing is rendered.
 
-    engines optionally overrides the engine per language, e.g. {"bn": "spring-f5"} (ids from studio_status)."""
-    body = {"text": text, "voice_id": await studio.voice_id(voice), "speed": speed, "engines": engines or {}}
+    engines optionally overrides the engine per language, e.g. {"bn": "spring-f5"} (ids from studio_status).
+    storyteller picks the reader on engines with ready-made voices (names in studio_status): "Heart", or one
+    per language as "en:Heart,hi:Alpha"."""
+    body = {"text": text, "voice_id": await studio.voice_id(voice), "speed": speed, "engines": engines or {},
+            "speaker": storyteller}
     plan = (await studio.request("POST", "/api/parse", json=body))["segments"]
     speech = [s for s in plan if s["kind"] == "speech"]
     todo = [s for s in speech if not s["cached"] and not s["error"]]
@@ -255,12 +262,13 @@ async def check_script(text: str, voice: str | None = None, speed: float = 1.0,
 @mcp.tool()
 async def render_story(text: str, voice: str | None = None, title: str | None = None, speed: float = 1.0,
                        engines: dict[str, str] | None = None, format: Literal["mp3", "wav"] = "mp3",
-                       wait_seconds: float = 100) -> dict:
+                       wait_seconds: float = 100, storyteller: str | None = None) -> dict:
     """Render a script to one audio file. Waits up to wait_seconds (max 300); if it is still running, returns
     a job_id for wait_for_job. When done, returns render_id, the file path, the duration and each sentence's
-    start and end time. The render also appears under Recent renders in the Studio page."""
+    start and end time. The render also appears under Recent renders in the Studio page.
+    engines and storyteller work as in check_script."""
     body = {"text": text, "voice_id": await studio.voice_id(voice), "speed": speed, "engines": engines or {},
-            "format": format, "title": title, "source": "claude"}
+            "format": format, "title": title, "source": "claude", "speaker": storyteller}
     job = await studio.request("POST", "/api/render", json=body)
     return await _render_result(await studio.wait(job["id"], wait_seconds))
 

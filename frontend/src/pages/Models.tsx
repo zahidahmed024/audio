@@ -37,6 +37,7 @@ function capsText(m: InstalledModel): string {
   if (m.caps.cloning && m.caps.emotion_mode === "tags") return "Clones your voice from a sample; moods come from the model";
   if (m.caps.cloning) return "Clones your voice and its mood from samples";
   if (m.caps.emotion_mode === "description") return "Preset storyteller voices; mood from a description";
+  if (m.caps.speakers.length) return `${m.caps.speakers.length} ready-made storytellers; mood is an approximate effect`;
   return "One fixed voice; mood is an approximate effect";
 }
 
@@ -244,7 +245,7 @@ function HubSearch({ onInstall }: { onInstall: (repo: string, langs?: Lang[], co
           <h3>{inspection.repo}</h3>
           {inspection.supported ? (
             <>
-              <p>Kind: {inspection.family === "f5" ? "F5-TTS voice cloning" : inspection.family === "mio" ? "MioTTS voice cloning with mood tags" : inspection.family === "parler" ? "Parler-TTS" : "Transformers TTS (fixed voice)"}
+              <p>Kind: {inspection.family === "f5" ? "F5-TTS voice cloning" : inspection.family === "mio" ? "MioTTS voice cloning with mood tags" : inspection.family === "parler" ? "Parler-TTS" : inspection.family === "kokoro" ? "Kokoro (ready-made voices)" : inspection.family === "pocket" ? "Pocket TTS" : "Transformers TTS (fixed voice)"}
 . {inspection.size_mb} MB. License: {inspection.license}.{inspection.gated ? " Needs Hugging Face login." : ""}</p>
               <fieldset className="lang-pick">
                 <legend>Languages it speaks</legend>

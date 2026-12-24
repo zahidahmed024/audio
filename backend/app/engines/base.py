@@ -23,7 +23,8 @@ class Capabilities:
     emotion_mode: EmotionMode
     sample_rate: int
     native_speed: bool = False           # engine accepts a speed parameter
-    speakers: list[str] = field(default_factory=list)  # preset speakers (description engines)
+    speakers: list[str] = field(default_factory=list)  # preset speakers
+    reads_transcript: bool = True        # cloning needs the sample's transcript, in a language the model reads
 
 
 @dataclass

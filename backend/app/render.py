@@ -77,7 +77,7 @@ class SegmentPlan:
     model_name: str | None = None
     strategy: str = "none"        # sample | tag | description | dsp | none
     sample: str | None = None     # "angry/bn" of the voice sample used
-    speaker: str | None = None    # storyteller, for engines with preset speakers (Parler)
+    speaker: str | None = None    # storyteller, for engines with preset speakers (Parler, Kokoro, Pocket TTS)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     cached: bool = False
@@ -188,9 +188,10 @@ class Renderer:
                 plan.error = (f"{model.name} speaks in your voice. Choose a voice in the Voice menu, "
                               "or create one on the Voices page.")
                 return _Work(plan, model, None, None)
-            # Tag engines (Indic-Mio) take only the speaker from the sample, never its transcript,
-            # so a sample in any language is as good as one in the sentence's language.
+            # Engines that never read the sample's transcript (Indic-Mio, Pocket TTS) can use a
+            # sample in any language.
             tags = caps.emotion_mode == "tags"
+            any_lang = not caps.reads_transcript
             try:
                 if opts.reference is not None:
                     ref = opts.reference
@@ -198,7 +199,7 @@ class Renderer:
                               ref.emotion == seg.emotion)
                 else:
                     picked = self.voices.pick(opts.voice_id, seg.emotion, seg.lang,
-                                              list(LANGUAGE_NAMES) if tags else model.languages)
+                                              list(LANGUAGE_NAMES) if any_lang else model.languages)
             except VoiceError as exc:
                 plan.error = str(exc)
                 return _Work(plan, model, None, None)
@@ -230,11 +231,11 @@ class Renderer:
                     plan.warnings.append(f"No '{seg.emotion}' sample. Record one for a real {seg.emotion} voice.")
             if opts.force_effect and emotional:
                 plan.strategy = "dsp"
-            if not tags and sample.lang not in model.languages:
+            if not any_lang and sample.lang not in model.languages:
                 plan.warnings.append(
                     f"{model.name} cannot read your {LANGUAGE_NAMES[sample.lang]} sample's transcript. "
                     f"Record a {LANGUAGE_NAMES[seg.lang]} sample for this voice, or the result may be garbled.")
-            elif not tags and sample.lang != seg.lang:
+            elif not any_lang and sample.lang != seg.lang:
                 plan.warnings.append(f"Uses your {LANGUAGE_NAMES[sample.lang]} sample for "
                                      f"{LANGUAGE_NAMES[seg.lang]} text.")
             sound = opts.sound
@@ -249,13 +250,14 @@ class Renderer:
             if problem:
                 plan.error = problem
                 return _Work(plan, model, None, None)
+        if caps.emotion_mode == "description" or caps.speakers:
+            plan.speaker = storyteller(model.config.get("speakers") or {}, seg.lang, opts.speaker)
         if caps.emotion_mode == "description":
             plan.strategy = "description"
-            plan.speaker = storyteller(model.config.get("speakers") or {}, seg.lang, opts.speaker)
         else:
             plan.strategy = "dsp" if ((settings.prosody_fallback or opts.force_effect) and emotional) else "none"
             if emotional and seg.emotion != "narration":
-                plan.warnings.append(f"{model.name} has a fixed voice; '{seg.emotion}' is an approximate effect.")
+                plan.warnings.append(f"{model.name} has no moods of its own; '{seg.emotion}' is an approximate effect.")
         return _Work(plan, model, voice, sha)
 
     def plan(self, segments: list[Segment], opts: RenderOptions) -> list[SegmentPlan]:
@@ -273,7 +275,7 @@ class Renderer:
         payload = {
             "v": CACHE_VERSION, "model": w.model.id, "repo": w.model.repo, "ckpt": w.model.config.get("ckpt"),
             "text": w.plan.spoken, "sound": w.sound.model_dump() if w.sound else None, "lang": w.plan.lang, "emotion": w.plan.emotion, "strategy": w.plan.strategy,
-            "sample": w.sample_sha, "speaker": w.plan.speaker if w.model.family == "parler" else None,
+            "sample": w.sample_sha, "speaker": w.plan.speaker,
             "speed": round(opts.speed, 3), "nfe": settings.nfe_step if w.model.family == "f5" else None,
             "prosody": asdict(prosody),
         }

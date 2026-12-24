@@ -31,6 +31,13 @@ engines = [
     # Voice creator: speaker grouping runs the Wespeaker ONNX model; tqdm is used by vendored Demucs.
     "onnxruntime>=1.18",
     "tqdm>=4.60",
+    # Kokoro: misaki turns English into phonemes with spaCy's small English model, which it would
+    # otherwise try to install itself with pip. Hindi goes through espeak-ng (bundled library).
+    "kokoro>=0.9.4",
+    "misaki[en]>=0.9.4",
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    # Pocket TTS (Kyutai).
+    "pocket-tts>=4.0.1",
 ]
 
 [dependency-groups]

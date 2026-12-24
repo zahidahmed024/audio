@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .config import MODELS_DIR, load_settings, save_settings
+from .engines import kokoro, pocket
 from .engines.base import ModelInfo
 
 REGISTRY_FILE = MODELS_DIR / "registry.json"
@@ -152,6 +153,31 @@ CATALOG: list[CatalogEntry] = [
         languages=["bn", "hi", "en"], license="apache-2.0", commercial=True, size_mb=3750, gated=True,
         description="Preset storyteller voices. Emotion from a text description. No cloning.",
         config={"speakers": INDIC_PARLER_SPEAKERS},
+    ),
+    CatalogEntry(
+        id="kokoro", repo=kokoro.REPO, name="Kokoro-82M", family="kokoro", languages=["en", "hi"],
+        license="apache-2.0", commercial=True, size_mb=345,
+        description="Tiny and fast, with 28 English and 4 Hindi storytellers. No cloning, and moods are only "
+                    "an approximate effect.",
+        allow_patterns=["kokoro-v1_0.pth", "config.json", "README.md", "VOICES.md",
+                        *(f"voices/{v}.pt" for names in kokoro.VOICES.values() for v, _ in names.values())],
+        config={"ckpt": "kokoro-v1_0.pth", "speakers": kokoro.SPEAKERS},
+    ),
+    CatalogEntry(
+        id="pocket-tts", repo="kyutai/pocket-tts", name="Pocket TTS (clones voices)", family="pocket",
+        languages=["en"], license="cc-by-4.0", commercial=True, size_mb=220, gated=True,
+        description="Small, fast English voice cloning on the processor. Copies the tone and pace of the sample, "
+                    "and needs no transcript. Accept the terms on its Hugging Face page first.",
+        allow_patterns=pocket.MODEL_FILES,
+        config={"cloning": True, "revision": "db04f0e653473e5c7333c69686ac92b7460b0c1d"},
+    ),
+    CatalogEntry(
+        id="pocket-tts-voices", repo="kyutai/pocket-tts-without-voice-cloning", name="Pocket TTS (ready-made voices)",
+        family="pocket", languages=["en"], license="cc-by-4.0", commercial=True, size_mb=340,
+        description="The same small, fast English model with 19 ready-made storytellers. No cloning and no login. "
+                    "Moods are only an approximate effect.",
+        allow_patterns=pocket.MODEL_FILES + pocket.VOICE_FILES,
+        config={"speakers": pocket.SPEAKERS, "revision": "0fc18535ef60b43603130f82832a2b6dbbe6b04b"},
     ),
     CatalogEntry(
         id="mms-ben", repo="facebook/mms-tts-ben", name="MMS Bangla", family="hf_pipeline", languages=["bn"],
@@ -372,8 +398,8 @@ class Registry:
                 repo=c.repo, family=c.family, supported=c.supported, languages=c.languages, license=c.license,
                 gated=c.gated, size_mb=c.size_mb, allow_patterns=c.allow_patterns, config=c.config, catalog_id=c.id,
                 reason=None if c.supported else "No adapter for this model yet.",
-                needs_confirm=["Checkpoint is a pickle (.pt) file. It is loaded with weights_only=True, "
-                               "but it still comes from the internet."] if c.config.get("ckpt", "").endswith(".pt") else [],
+                needs_confirm=["Checkpoint is a pickle file. It is loaded with weights_only=True, "
+                               "but it still comes from the internet."] if c.config.get("ckpt", "").endswith(PICKLE_EXT) else [],
             )
         api = HfApi()
         try:
@@ -538,7 +564,8 @@ class Registry:
             if insp.config.get("url"):
                 _fetch_file(insp.config["url"], target / insp.config["file"], insp.config["sha256"])
             else:
-                snapshot_download(insp.repo, local_dir=str(target), allow_patterns=insp.allow_patterns)
+                snapshot_download(insp.repo, local_dir=str(target), allow_patterns=insp.allow_patterns,
+                                  revision=insp.config.get("revision"))
             config = self._finalize_config(insp, target)
             with self._lock:
                 m = self._models[model_id]
