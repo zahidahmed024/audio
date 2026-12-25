@@ -7,12 +7,14 @@ import threading
 from typing import Callable
 
 from .base import EngineError, ModelInfo, TTSEngine
+from .chatterbox import ChatterboxEngine
 from .f5 import F5Engine
 from .hf_pipeline import HFPipelineEngine
 from .kokoro import KokoroEngine
 from .mio import MioEngine
 from .parler import ParlerEngine
 from .pocket import PocketEngine
+from .pokka import PokkaEngine
 
 FAMILIES: dict[str, type[TTSEngine]] = {
     F5Engine.family: F5Engine,
@@ -21,6 +23,8 @@ FAMILIES: dict[str, type[TTSEngine]] = {
     MioEngine.family: MioEngine,
     KokoroEngine.family: KokoroEngine,
     PocketEngine.family: PocketEngine,
+    ChatterboxEngine.family: ChatterboxEngine,
+    PokkaEngine.family: PokkaEngine,
 }
 
 

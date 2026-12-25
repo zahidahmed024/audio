@@ -245,7 +245,7 @@ function HubSearch({ onInstall }: { onInstall: (repo: string, langs?: Lang[], co
           <h3>{inspection.repo}</h3>
           {inspection.supported ? (
             <>
-              <p>Kind: {inspection.family === "f5" ? "F5-TTS voice cloning" : inspection.family === "mio" ? "MioTTS voice cloning with mood tags" : inspection.family === "parler" ? "Parler-TTS" : inspection.family === "kokoro" ? "Kokoro (ready-made voices)" : inspection.family === "pocket" ? "Pocket TTS" : "Transformers TTS (fixed voice)"}
+              <p>Kind: {inspection.family === "f5" ? "F5-TTS voice cloning" : inspection.family === "mio" ? "MioTTS voice cloning with mood tags" : inspection.family === "parler" ? "Parler-TTS" : inspection.family === "kokoro" ? "Kokoro (ready-made voices)" : inspection.family === "pocket" ? "Pocket TTS" : inspection.family === "chatterbox" ? "Chatterbox voice cloning" : inspection.family === "pokka" ? "Pokka voice cloning" : "Transformers TTS (fixed voice)"}
 . {inspection.size_mb} MB. License: {inspection.license}.{inspection.gated ? " Needs Hugging Face login." : ""}</p>
               <fieldset className="lang-pick">
                 <legend>Languages it speaks</legend>

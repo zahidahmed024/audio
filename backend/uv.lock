@@ -2429,6 +2429,28 @@ wheels = [
 ]
 
 [[package]]
+name = "pokka-tts"
+version = "1.0.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "huggingface-hub", marker = "python_full_version >= '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "pyyaml", marker = "python_full_version >= '3.12'" },
+    { name = "regex", marker = "python_full_version >= '3.12'" },
+    { name = "safetensors", marker = "python_full_version >= '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "soundfile", marker = "python_full_version >= '3.12'" },
+    { name = "tokenizers", marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/70/e9/9eaa731d033b27a478ee4204f634bfc036c319a40ca0d31aabb6b8af3b72/pokka_tts-1.0.5.tar.gz", hash = "sha256:e0c0e72405ad390fb31863e6bbd500bcbe69b534db9b46ffb8c22f1a4bd5296a", size = 11068384, upload-time = "2026-12-23T01:15:39.187Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/fb/728426e18a10b69738d010d4b69ce04faed39dd34d165306d4c2b89d84f1/pokka_tts-1.0.5-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:42987850ca27deaca54b1970021108663246d7c8c20ff784d106df6c54c9b05a", size = 13708920, upload-time = "2026-12-23T01:15:29.448Z" },
+    { url = "https://files.pythonhosted.org/packages/60/e2/96b4639e764bd0a7ee8690c5fe8241c606f61694b94d47521c8b9227c374/pokka_tts-1.0.5-cp312-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:79bed41d3416fcd2abb67c7c5ab86764d0a012418d00ff5caff9405035f3f774", size = 14398758, upload-time = "2026-12-23T01:15:31.641Z" },
+    { url = "https://files.pythonhosted.org/packages/23/40/cd24dddc79e930bc6d9dc4fcf680130c1403a7aabd0fde3c09f224e236fc/pokka_tts-1.0.5-cp312-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:86345336663a0245133925ef393e64ba6df725010da5113c2b434a516f4836ee", size = 14759928, upload-time = "2026-12-23T01:15:34.052Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/51/ea440f01d77cddb033e7104bcb34914333305f3d50fce52fd5e38faadbbb/pokka_tts-1.0.5-cp312-abi3-win_amd64.whl", hash = "sha256:88fee6d28af2d4912cce96324732d0e32703ebf0e887e8ead2df241b035f2d08", size = 14756635, upload-time = "2026-12-23T01:15:36.211Z" },
+]
+
+[[package]]
 name = "pooch"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2865,6 +2887,15 @@ wheels = [
 ]
 
 [[package]]
+name = "resemble-perth"
+version = "1.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d8/02/f9b5adba306b5cd8bc5525f6bcad8f9d6840c6635d74fcf229a45c0dfb56/resemble_perth-1.0.1.tar.gz", hash = "sha256:e4688cfc22e07b2ace567b987eb2c26e4ac19cbc37fbfacfd6794a2933ad2392", size = 34402288, upload-time = "2025-05-23T14:15:52.287Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/77/cc/73226dd776f8e9c2975f64f4efc22988fb37e5b185ba5cccd6f2e7196954/resemble_perth-1.0.1-py3-none-any.whl", hash = "sha256:65e9c37531b1a128a4a56226b75dece4521683cf3611b0b2a5ffe234f00c9342", size = 34404578, upload-time = "2025-05-23T14:15:49.06Z" },
+]
+
+[[package]]
 name = "rfc3986"
 version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3193,29 +3224,9 @@ wheels = [
 name = "setuptools"
 version = "81.0.0"
 source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.12' and sys_platform == 'win32'",
-    "python_full_version >= '3.12' and sys_platform == 'linux'",
-    "python_full_version >= '3.12' and sys_platform != 'emscripten' and sys_platform != 'linux' and sys_platform != 'win32'",
-    "python_full_version < '3.12' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and sys_platform != 'emscripten' and sys_platform != 'win32'",
-]
 sdist = { url = "https://files.pythonhosted.org/packages/0d/1c/73e719955c59b8e424d015ab450f51c0af856ae46ea2da83eba51cc88de1/setuptools-81.0.0.tar.gz", hash = "sha256:487b53915f52501f0a79ccfd0c02c165ffe06631443a886740b91af4b7a5845a", size = 1198299, upload-time = "2026-02-06T21:10:39.601Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e1/e3/c164c88b2e5ce7b24d667b9bd83589cf4f3520d97cad01534cd3c4f55fdb/setuptools-81.0.0-py3-none-any.whl", hash = "sha256:fdd925d5c5d9f62e4b74b30d6dd7828ce236fd6ed998a08d81de62ce5a6310d6", size = 1062021, upload-time = "2026-02-06T21:10:37.175Z" },
-]
-
-[[package]]
-name = "setuptools"
-version = "84.2.1"
-source = { registry = "https://pypi.org/simple" }
-resolution-markers = [
-    "python_full_version >= '3.12' and sys_platform == 'emscripten'",
-    "python_full_version < '3.12' and sys_platform == 'emscripten'",
-]
-sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
 ]
 
 [[package]]
@@ -3314,8 +3325,7 @@ dependencies = [
     { name = "preshed" },
     { name = "pydantic" },
     { name = "requests" },
-    { name = "setuptools", version = "81.0.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten'" },
-    { name = "setuptools", version = "84.2.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'emscripten'" },
+    { name = "setuptools" },
     { name = "spacy-legacy" },
     { name = "spacy-loggers" },
     { name = "srsly" },
@@ -3466,8 +3476,7 @@ dependencies = [
     { name = "packaging" },
     { name = "preshed" },
     { name = "pydantic" },
-    { name = "setuptools", version = "81.0.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten'" },
-    { name = "setuptools", version = "84.2.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'emscripten'" },
+    { name = "setuptools" },
     { name = "srsly" },
     { name = "wasabi" },
 ]
@@ -3579,8 +3588,7 @@ dependencies = [
     { name = "nvidia-cusparselt-cu13", marker = "sys_platform == 'linux'" },
     { name = "nvidia-nccl-cu13", marker = "sys_platform == 'linux'" },
     { name = "nvidia-nvshmem-cu13", marker = "sys_platform == 'linux'" },
-    { name = "setuptools", version = "81.0.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'emscripten'" },
-    { name = "setuptools", version = "84.2.1", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'emscripten'" },
+    { name = "setuptools" },
     { name = "sympy" },
     { name = "triton", marker = "sys_platform == 'linux'" },
     { name = "typing-extensions" },
@@ -3886,10 +3894,17 @@ engines = [
     { name = "jsonargparse", extra = ["signatures"] },
     { name = "julius" },
     { name = "kokoro" },
+    { name = "librosa", version = "0.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "librosa", version = "1.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "misaki", extra = ["en"] },
     { name = "onnxruntime" },
     { name = "pocket-tts" },
+    { name = "pokka-tts", marker = "python_full_version >= '3.12'" },
+    { name = "resemble-perth" },
     { name = "ruamel-yaml" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "setuptools" },
     { name = "torch" },
     { name = "torchaudio" },
     { name = "tqdm" },
@@ -3914,15 +3929,20 @@ requires-dist = [
     { name = "jsonargparse", extras = ["signatures"], marker = "extra == 'engines'", specifier = ">=4.30" },
     { name = "julius", marker = "extra == 'engines'", specifier = ">=0.2" },
     { name = "kokoro", marker = "extra == 'engines'", specifier = ">=0.9.4" },
+    { name = "librosa", marker = "extra == 'engines'", specifier = ">=0.11" },
     { name = "mcp", specifier = ">=1.10" },
     { name = "misaki", extras = ["en"], marker = "extra == 'engines'", specifier = ">=0.9.4" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "onnxruntime", marker = "extra == 'engines'", specifier = ">=1.18" },
     { name = "pocket-tts", marker = "extra == 'engines'", specifier = ">=4.0.1" },
+    { name = "pokka-tts", marker = "python_full_version >= '3.12' and extra == 'engines'", specifier = ">=1.0.5" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "python-multipart", specifier = ">=0.0.9" },
+    { name = "resemble-perth", marker = "extra == 'engines'", specifier = ">=1.0.1" },
     { name = "ruamel-yaml", marker = "extra == 'engines'", specifier = ">=0.18" },
     { name = "safetensors", specifier = ">=0.4" },
+    { name = "scipy", marker = "extra == 'engines'", specifier = ">=1.11" },
+    { name = "setuptools", marker = "extra == 'engines'", specifier = "<82" },
     { name = "soundfile", specifier = ">=0.12" },
     { name = "torch", marker = "extra == 'engines'", specifier = ">=2.3" },
     { name = "torchaudio", marker = "extra == 'engines'", specifier = ">=2.3" },

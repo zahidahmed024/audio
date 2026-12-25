@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .config import MODELS_DIR, load_settings, save_settings
-from .engines import kokoro, pocket
+from .engines import chatterbox, kokoro, pocket, pokka
 from .engines.base import ModelInfo
 
 REGISTRY_FILE = MODELS_DIR / "registry.json"
@@ -180,6 +180,31 @@ CATALOG: list[CatalogEntry] = [
         config={"speakers": pocket.SPEAKERS, "revision": "0fc18535ef60b43603130f82832a2b6dbbe6b04b"},
     ),
     CatalogEntry(
+        id="chatterbox", repo="ResembleAI/chatterbox", name="Chatterbox Multilingual V3", family="chatterbox",
+        languages=["en", "hi"], license="mit", commercial=True, size_mb=3207, heavy=True,
+        description="Expressive English and Hindi voice cloning. Moods change how intensely it speaks. Needs only "
+                    "a sample clip, no transcript. Does not read Bangla. Adds an inaudible watermark to its audio.",
+        allow_patterns=chatterbox.MODEL_FILES,
+        config={"revision": "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18"},
+    ),
+    CatalogEntry(
+        id="banglabox", repo="EMTIAZZ/banglabox-bangladeshi-bangla-tts", name="BanglaBox (Bangla Chatterbox)",
+        family="chatterbox", languages=["bn"], license="mit", commercial=True, size_mb=3484, heavy=True,
+        description="Bangladeshi Bangla voice cloning, built on Chatterbox. Moods change how intensely it speaks. "
+                    "Needs only a sample clip, no transcript. Downloads 3.5 GB, then keeps 2.1 GB. Adds an inaudible "
+                    "watermark to its audio.",
+        allow_patterns=chatterbox.BANGLA_FILES,
+        config={"variant": "bangla", "revision": "b3766b4afae25fed3f6a23d81899d8f5ab3c3da3"},
+    ),
+    CatalogEntry(
+        id="pokka", repo="bgub/pokka", name="Pokka", family="pokka", languages=["bn", "hi", "en"],
+        license="apache-2.0", commercial=True, size_mb=497,
+        description="Small and very fast voice cloning for Bangla, Hindi and English. Copies the tone and pace of "
+                    "the sample, and needs no transcript.",
+        allow_patterns=pokka.MODEL_FILES,
+        config={"revision": "b446ce463298e0b45565b8885c6ab5d74b5e141e"},
+    ),
+    CatalogEntry(
         id="mms-ben", repo="facebook/mms-tts-ben", name="MMS Bangla", family="hf_pipeline", languages=["bn"],
         license="cc-by-nc-4.0", commercial=False, size_mb=145,
         description="Tiny, fast, one fixed voice. Emotion only through the DSP effect.",
@@ -224,11 +249,6 @@ CATALOG: list[CatalogEntry] = [
         id="maya2", repo="maya-research/maya2-native", name="Maya 2 Native", family="maya", languages=["bn", "hi", "en"],
         license="apache-2.0", commercial=True, size_mb=5000, heavy=True, supported=False,
         description="11 Indian languages plus English with cloning. About 2.5B parameters: may not fit in 8 GB. Adapter planned.",
-    ),
-    CatalogEntry(
-        id="chatterbox", repo="ResembleAI/chatterbox", name="Chatterbox Multilingual", family="chatterbox",
-        languages=["hi", "en"], license="mit", commercial=True, size_mb=3200, heavy=True, supported=False,
-        description="Hindi and English cloning with an emotion-intensity control. No Bangla. Adapter planned.",
     ),
     CatalogEntry(
         id="xtts-v2", repo="coqui/XTTS-v2", name="XTTS-v2", family="xtts", languages=["hi", "en"],
@@ -586,6 +606,8 @@ class Registry:
             from .engines.f5 import slim_checkpoint
 
             config["ckpt"] = slim_checkpoint(target, config["ckpt"], bool(config.get("use_ema", True)))
+        if config.get("variant") == "bangla":
+            chatterbox.merge_bangla(target)
         if insp.family == "mio":
             from huggingface_hub import snapshot_download
 
