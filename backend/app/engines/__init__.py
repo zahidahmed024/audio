@@ -15,6 +15,7 @@ from .mio import MioEngine
 from .parler import ParlerEngine
 from .pocket import PocketEngine
 from .pokka import PokkaEngine
+from .qwentts import QwenTTSEngine
 
 FAMILIES: dict[str, type[TTSEngine]] = {
     F5Engine.family: F5Engine,
@@ -25,6 +26,7 @@ FAMILIES: dict[str, type[TTSEngine]] = {
     PocketEngine.family: PocketEngine,
     ChatterboxEngine.family: ChatterboxEngine,
     PokkaEngine.family: PokkaEngine,
+    QwenTTSEngine.family: QwenTTSEngine,
 }
 
 

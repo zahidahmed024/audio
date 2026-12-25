@@ -14,7 +14,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .config import MODELS_DIR, load_settings, save_settings
-from .engines import chatterbox, kokoro, pocket, pokka
+from .engines import chatterbox, kokoro, pocket, pokka, qwentts
 from .engines.base import ModelInfo
 
 REGISTRY_FILE = MODELS_DIR / "registry.json"
@@ -203,6 +203,15 @@ CATALOG: list[CatalogEntry] = [
                     "the sample, and needs no transcript.",
         allow_patterns=pokka.MODEL_FILES,
         config={"revision": "b446ce463298e0b45565b8885c6ab5d74b5e141e"},
+    ),
+    CatalogEntry(
+        id="qwen3-tts", repo="Serveurperso/Qwen3-TTS-GGUF", name="Qwen3-TTS 0.6B (GGUF)", family="qwentts",
+        languages=["en"], license="apache-2.0", commercial=True, size_mb=1284,
+        description="English voice cloning. Does not read Bangla or Hindi, but a voice with only Bangla samples "
+                    "works. The install also compiles its C++ runtime, which needs git, cmake and Xcode's "
+                    "command line tools.",
+        allow_patterns=qwentts.MODEL_FILES,
+        config={"revision": "b7ee2e8c7459c3bea99da23e3d178125a7d1713c"},
     ),
     CatalogEntry(
         id="mms-ben", repo="facebook/mms-tts-ben", name="MMS Bangla", family="hf_pipeline", languages=["bn"],
@@ -608,6 +617,8 @@ class Registry:
             config["ckpt"] = slim_checkpoint(target, config["ckpt"], bool(config.get("use_ema", True)))
         if config.get("variant") == "bangla":
             chatterbox.merge_bangla(target)
+        if insp.family == "qwentts":
+            qwentts.build_runtime()
         if insp.family == "mio":
             from huggingface_hub import snapshot_download
 

@@ -77,7 +77,7 @@ A cloning engine copies the style of the sample it is given. When you record an 
 
 **Chatterbox** copies the mood of your sample, and the mood tag also sets how intensely it speaks: low for whisper and sad, high for angry, shout and excited. When a mood has no sample, the app's effect is added as well. **BanglaBox** is the Bangla version of Chatterbox and works the same way.
 
-**Pokka** copies the tone and pace of the first 5 seconds of your sample. It has no moods of its own: record a sample per mood, or the effect is used.
+**Pokka** copies the tone and pace of the first 5 seconds of your sample. It has no moods of its own: record a sample per mood, or the effect is used. **Qwen3-TTS** (English) works the same way. It matches the voice best with an English sample that has a transcript; from other samples it takes only the voice print.
 
 A cloning model can only read its own languages, so record samples in the language of each model. For example, F5-Hindi cannot read an English transcript.
 
@@ -128,7 +128,7 @@ When Claude puts a story into the editor, the Studio shows "Claude updated the s
 
 ## Speed on this Mac
 
-On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Indic Parler-TTS takes about 3 seconds per second of speech. Chatterbox and BanglaBox take about 2 seconds per second of speech. Pokka takes about 0.15 seconds, but its voice sounds less like the sample than BanglaBox's or SPRING F5's. Kokoro and Pocket TTS run on the processor and take about 0.2 seconds per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
+On an M1 with 8 GB of memory, F5 cloning takes about 12 to 14 seconds per second of speech (SPRING F5, measured in the app). Indic-Mio takes about 1 second per second of speech. Indic Parler-TTS takes about 3 seconds per second of speech. Chatterbox and BanglaBox take about 2 seconds per second of speech. Qwen3-TTS takes about 0.8 seconds. Pokka takes about 0.15 seconds, but its voice sounds less like the sample than BanglaBox's or SPRING F5's. Kokoro and Pocket TTS run on the processor and take about 0.2 seconds per second of speech. Rendered sentences are cached. When you edit one sentence, only that sentence renders again. Only one model stays in memory at a time.
 
 ## Adding models from Hugging Face
 
@@ -139,7 +139,7 @@ Supported kinds:
 - **VITS** models such as Meta MMS.
 - **MioTTS / Indic-Mio** models (a Qwen3 model that writes `<|s_0|>` speech tokens). The MioCodec decoder downloads with the model.
 
-**Kokoro-82M** (English, Hindi), **Pocket TTS** (English), **Chatterbox Multilingual V3** (English, Hindi), **BanglaBox** (Bangla) and **Pokka** (Bangla, Hindi, English) are in the recommended list on the Models page; other checkpoints of these kinds are not supported. Only BanglaBox and Pokka read Bangla. BanglaBox downloads 3.5 GB, then merges its adapter into the base model and keeps 2.1 GB. Pokka needs Python 3.12. A voice with only Bangla samples still works with Chatterbox. Its model code is included (`backend/vendor/chatterbox`); do not install the `chatterbox-tts` package, because it pins old versions of torch and transformers. Pocket TTS comes in two downloads: the one with ready-made voices is open, and the one that clones voices needs a Hugging Face login and acceptance of its terms on [its page](https://huggingface.co/kyutai/pocket-tts).
+**Kokoro-82M** (English, Hindi), **Pocket TTS** (English), **Chatterbox Multilingual V3** (English, Hindi), **BanglaBox** (Bangla), **Pokka** (Bangla, Hindi, English) and **Qwen3-TTS 0.6B GGUF** (English) are in the recommended list on the Models page; other checkpoints of these kinds are not supported. Only BanglaBox and Pokka read Bangla. BanglaBox downloads 3.5 GB, then merges its adapter into the base model and keeps 2.1 GB. Pokka needs Python 3.12. Qwen3-TTS runs in [qwentts.cpp](https://github.com/ServeurpersoCom/qwentts.cpp): the install fetches one fixed version of its source and compiles it into `data/models/qwentts_runtime`, which needs git, cmake and Xcode's command line tools. Other GGUF models are not supported. A voice with only Bangla samples still works with Chatterbox. Its model code is included (`backend/vendor/chatterbox`); do not install the `chatterbox-tts` package, because it pins old versions of torch and transformers. Pocket TTS comes in two downloads: the one with ready-made voices is open, and the one that clones voices needs a Hugging Face login and acceptance of its terms on [its page](https://huggingface.co/kyutai/pocket-tts).
 
 Models that need custom code from their repository are refused. Pickle checkpoints (`.pt`) need your confirmation and are loaded with `weights_only=True`.
 
@@ -157,7 +157,7 @@ Sources: SUBESCO (Bangla, 20 actors, 6 moods), Rasa (Bangla and Hindi, moods; re
 
 ## Licenses
 
-Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use. So do Chatterbox and BanglaBox (MIT), Pokka (Apache-2.0; its voice encoder is Kyutai's Mimi, CC BY 4.0: credit Kyutai), Kokoro (Apache-2.0) and Pocket TTS (CC BY 4.0: credit Kyutai). Pocket TTS voices made from non-commercial recordings (Cosette, Jean) are left out. Kokoro's text reader uses espeak-ng, which is GPL-3.0: that does not affect the audio, but it matters if you distribute the app. Chatterbox and BanglaBox audio carries Resemble AI's inaudible watermark, which marks it as generated. The voice creator's helpers allow commercial use too: Demucs (MIT) and WeSpeaker ResNet34 (CC BY 4.0: credit WeSpeaker, Wang et al., 2023, if you share work that relies on it).
+Check the license of every model before you share audio. Several recommended models allow **personal use only**: IndicF5's training data, F5-TTS, MMS and XTTS-v2. The Models page marks them. Indic-Mio (Apache-2.0) and its MioCodec decoder (MIT) allow commercial use. So do Chatterbox and BanglaBox (MIT), Pokka (Apache-2.0; its voice encoder is Kyutai's Mimi, CC BY 4.0: credit Kyutai), Qwen3-TTS (Apache-2.0; its runtime is MIT), Kokoro (Apache-2.0) and Pocket TTS (CC BY 4.0: credit Kyutai). Pocket TTS voices made from non-commercial recordings (Cosette, Jean) are left out. Kokoro's text reader uses espeak-ng, which is GPL-3.0: that does not affect the audio, but it matters if you distribute the app. Chatterbox and BanglaBox audio carries Resemble AI's inaudible watermark, which marks it as generated. The voice creator's helpers allow commercial use too: Demucs (MIT) and WeSpeaker ResNet34 (CC BY 4.0: credit WeSpeaker, Wang et al., 2023, if you share work that relies on it).
 
 Only clone voices you own, or voices whose speaker has given you permission.
 
@@ -186,7 +186,7 @@ backend/app/
   emotions.py        mood words in 3 languages, effect presets, descriptions
   engines/           f5.py (cloning), mio.py (Indic-Mio), parler.py (described voices), hf_pipeline.py (MMS/VITS),
                      kokoro.py and pocket.py (small, fast models), chatterbox.py (expressive cloning, BanglaBox),
-                     pokka.py (small, very fast cloning)
+                     pokka.py (small, very fast cloning), qwentts.py (Qwen3-TTS from GGUF files)
   render.py          routing, mood strategy, cache, joining
   voices.py          voice profiles, samples and sound settings
   lexicon.py         pronunciation fixes
